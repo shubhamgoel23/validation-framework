@@ -163,3 +163,9 @@ email: Must be a valid email address
 address.street: Street must be at least 5 characters long
 phoneNumbers[0]: Must be a 10-digit number
 ```
+
+## Standalone Java library
+
+This repository also includes a dependency-free Java 8+ library with runnable
+examples and regression checks in [`fluent-validation-library`](fluent-validation-library/README.md).
+Run its checks with `cd fluent-validation-library && ./run-tests.sh`.
