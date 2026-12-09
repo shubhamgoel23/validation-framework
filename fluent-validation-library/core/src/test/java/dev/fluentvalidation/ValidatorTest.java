@@ -12,7 +12,7 @@ class ValidatorTest {
         String getPostalCode() { return postalCode; }
     }
     static final class User {
-        private String name, email, password, confirm, state, license;
+        private String name, email, password, confirm, state, license, postalCode;
         private int age;
         private Address address;
         private List<Address> addresses;
@@ -22,6 +22,7 @@ class ValidatorTest {
         String getConfirm() { return confirm; }
         String getState() { return state; }
         String getLicense() { return license; }
+        String getPostalCode() { return postalCode; }
         int getAge() { return age; }
         Address getAddress() { return address; }
         List<Address> getAddresses() { return addresses; }
@@ -110,6 +111,26 @@ class ValidatorTest {
             .ruleFor("email", User::getEmail, rules -> rules.notBlank().email())
             .build();
         assertEquals(Arrays.asList("name", "email"), paths(createUser.validate(new User())));
+    }
+
+    @Test void combinesCommonAndStateSpecificValidators() {
+        Validator<User> common = Validator.forType(User.class)
+            .ruleFor("postalCode", User::getPostalCode, rules -> rules.notBlank())
+            .build();
+        Validator<User> ohio = Validator.forType(User.class)
+            .ruleFor("postalCode", User::getPostalCode, rules -> rules.must(
+                value -> value.trim().isEmpty() || value.matches("\\d{5}"),
+                "Ohio postal codes must be 5 digits"))
+            .build();
+        Validator<User> all = Validator.forType(User.class)
+            .include(common)
+            .when(user -> "OH".equalsIgnoreCase(user.getState()), branch -> branch.include(ohio))
+            .build();
+
+        User user = new User(); user.state = "OH"; user.postalCode = "bad";
+        assertEquals(Collections.singletonList("postalCode"), paths(all.validate(user)));
+        user.state = "CA";
+        assertTrue(all.validate(user).isValid());
     }
 
     private static List<String> paths(ValidationResult result) {

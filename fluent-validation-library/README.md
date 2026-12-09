@@ -71,6 +71,29 @@ Validator<User> createUserRules = Validator.forType(User.class)
 Use `nested(...)` and `forEach(...)` to reference validators for child payload
 types.
 
+Combine shared rules with state-specific rules by including the shared validator
+once and including each state validator inside its condition:
+
+```java
+Validator<User> common = Validator.forType(User.class)
+    .ruleFor("postalCode", User::getPostalCode, rules -> rules.notBlank())
+    .build();
+
+Validator<User> ohio = Validator.forType(User.class)
+    .ruleFor("postalCode", User::getPostalCode, rules -> rules.must(
+        zip -> zip.trim().isEmpty() || zip.matches("\\d{5}"),
+        "Ohio postal codes must be 5 digits"))
+    .build();
+
+Validator<User> allUserRules = Validator.forType(User.class)
+    .include(common)
+    .when(user -> "OH".equalsIgnoreCase(user.getState()), branch -> branch.include(ohio))
+    .build();
+```
+
+The common required check runs for every state. The Ohio format rule runs only
+for Ohio; add another `.when(...)` branch for each state with different rules.
+
 Rules are grouped by payload property. `notNull`, `notBlank`, `notEmpty`,
 `email`, `matches`, `minLength`, `maxLength`, and `must` cover common checks;
 `must` accepts either the property value or both the value and its root payload.
