@@ -20,6 +20,13 @@ public final class Validator<T> {
 
     public Class<T> getTargetType() { return targetType; }
 
+    /** Returns the configured rules without running validation or inspecting a payload. */
+    public List<RuleDescription> describe() {
+        List<RuleDescription> descriptions = new ArrayList<>();
+        for (ValidatorBuilder.RuleEntry<T> entry : rules) descriptions.addAll(entry.descriptions);
+        return java.util.Collections.unmodifiableList(descriptions);
+    }
+
     public ValidationResult validate(T payload) {
         List<Violation> violations = new ArrayList<>();
         if (payload == null) {

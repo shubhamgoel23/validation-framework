@@ -5,11 +5,9 @@ request context, or reusable nested validators. The core has no runtime
 dependencies and supports Java 8+. A separate adapter integrates with Spring's
 `Validator` API and Spring Boot 3 (Java 17+).
 
-For ordinary static payload constraints, Spring Boot's Jakarta Validation
-annotations remain the standard option. This library is useful when rules are
-conditional, cross-field, or easier to keep outside DTO classes. Jakarta
-Validation supports cascaded object graphs and groups; Spring Boot wires its
-provider through `spring-boot-starter-validation`.
+For a complete contract in one place, define simple and conditional rules with
+this DSL. The metadata listing describes those same rules. Jakarta annotations
+are optional; no Jakarta Validation provider is required by this library.
 
 ## Build and test
 
@@ -191,7 +189,7 @@ be rejected.
 
 ## Spring Boot integration
 
-Add both artifacts to a Spring Boot application. The adapter artifact uses the
+Add the core and Spring adapter artifacts to a Spring Boot application. The adapter uses the
 Spring Framework 6.1 validation API, which works with Spring Boot 3 applications:
 
 ```xml
@@ -250,5 +248,112 @@ the normal MVC error flow. It maps property paths, error codes, and messages.
 
 - `dev.fluentvalidation:fluent-validation`: Java 8 core, no runtime dependencies.
 - `dev.fluentvalidation:fluent-validation-spring`: Spring adapter, Java 17+.
+- `dev.fluentvalidation:fluent-validation-actuator`: optional Spring Boot Actuator rule inventory, Java 17+.
 
-The Maven build runs both modules' JUnit tests with `mvn clean verify`.
+The Maven build runs all module tests with `mvn clean verify`.
+
+### Inspect all configured rules
+
+The optional `fluent-validation-actuator` artifact exposes a read-only Spring
+Boot Actuator endpoint. Register validators by stable names and declare the
+endpoint bean:
+
+```java
+@Bean
+ValidatorCatalog validatorCatalog(Validator<Order> orderValidator,
+                                  Validator<Customer> customerValidator) {
+    return new ValidatorCatalog()
+        .register("order", orderValidator)
+        .register("customer", customerValidator);
+}
+
+@Bean
+FluentValidationEndpoint fluentValidationEndpoint(ValidatorCatalog catalog) {
+    return new FluentValidationEndpoint(catalog);
+}
+```
+
+Expose it explicitly in the Spring Boot application:
+
+```properties
+management.endpoints.web.exposure.include=health,info,fluentvalidation
+```
+
+`GET /actuator/fluentvalidation` lists validator target types, field paths,
+rule names, parameters (such as regexes and length bounds), messages, and branch
+conditions. Name discriminators for clear branches with
+`whenCase("state", User::getState, ...)`; use `when("age >= 18", ...)` to label
+custom condition blocks. Java predicates remain opaque, so provide meaningful
+rule names and messages. The endpoint returns definitions only, never payload
+values.
+
+For the endpoint, also add `fluent-validation-actuator` and the application's
+usual `spring-boot-starter-actuator` dependency. The custom endpoint is a bean;
+the library does not turn on web exposure automatically.
+
+## End-to-end payload example
+
+This example keeps shared rules, nested rules, collection rules, state-specific
+requirements, and product-specific requirements together in one validator.
+`productType` and `state` are fields on the request payload.
+
+```java
+Validator<Application> applicationRules = Validator.forType(Application.class)
+    // Common rules apply in every state and product branch.
+    .nested("address", Application::getAddress, addressRules)
+    .forEach("applicants", Application::getApplicants, applicantRules)
+    .ruleFor("confirmPassword", Application::getConfirmPassword, rules -> rules
+        .notBlank()
+        .dependent(dependent -> dependent.must("PasswordsMatch",
+            (confirm, request) -> Objects.equals(confirm, request.getPassword()),
+            "Passwords must match")))
+    // State branches are exclusive. OH makes postal code optional, but validates
+    // its format when supplied. WI requires a second applicant.
+    .whenCase("state", Application::getState, states -> states
+        .on("OH", ohio -> ohio.ruleFor("address.postalCode",
+            request -> request.getAddress() == null ? null : request.getAddress().getPostalCode(),
+            rules -> rules.matchesWhenPresent("\\d{5}", "Ohio ZIP must be 5 digits")))
+        .on("WI", wisconsin -> wisconsin.must("applicants[1]", "SecondaryApplicantRequired",
+            request -> request.getApplicants() != null
+                && request.getApplicants().size() > 1
+                && request.getApplicants().get(1) != null,
+            "Wisconsin requires a secondary applicant")))
+    // Product branches are also exclusive and read productType from this payload.
+    .whenCase("productType", Application::getProductType, products -> products
+        .on("PHYSICAL", physical -> physical.ruleFor("weight", Application::getWeight,
+            rules -> rules.must(weight -> weight > 0, "Weight must be positive")))
+        .on("DIGITAL", digital -> digital.ruleFor("downloadUrl", Application::getDownloadUrl,
+            rules -> rules.notBlank("Digital products need a download URL"))))
+    .build();
+```
+
+Use the same immutable validator for execution and documentation:
+
+```java
+ValidationResult result = applicationRules.validate(request);
+List<RuleDescription> inventory = applicationRules.describe();
+```
+
+`describe()` includes paths such as `address.street` and `applicants[].email`,
+rule parameters such as regexes, and conditions such as `state = OH` or
+`productType = DIGITAL`. Actual failures keep indexed paths like
+`applicants[1].email`.
+
+### Design notes
+
+- A built validator is the single source for validation and rule metadata. There
+  is no second annotation set that can drift from runtime behavior.
+- `include(...)` is explicit. Conditional branches run exclusively; put common
+  rules outside them when they always apply, or include a common validator in
+  each branch when the branch should be independently reusable.
+- `overrideRuleFor(...)` replaces every earlier rule at that exact path. Use it
+  when a state or product truly changes a field's rule, and restate any common
+  constraint that should remain.
+- Optional format rules skip null values. `notNull()` or `notBlank()` makes a
+  field required; `matchesWhenPresent(...)` validates format only when present.
+- Java predicates cannot be reverse-engineered into readable expressions.
+  Give custom rules stable names and meaningful messages, and use labeled
+  `when(...)` overloads or named `whenCase(...)` selectors for conditions.
+- The Actuator inventory includes only validators registered in
+  `ValidatorCatalog`. Expose the endpoint deliberately and protect it according
+  to your environment's management endpoint policy.
