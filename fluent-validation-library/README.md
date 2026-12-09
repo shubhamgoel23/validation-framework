@@ -71,8 +71,9 @@ Validator<User> createUserRules = Validator.forType(User.class)
 Use `nested(...)` and `forEach(...)` to reference validators for child payload
 types.
 
-Combine shared rules with state-specific rules by including the shared validator
-once and including each state validator inside its condition:
+`include(...)` combines rules; it does not override a rule. Keep shared checks
+such as "required" in the common validator, then select one state-specific
+format branch with `when(condition, then, otherwise)`:
 
 ```java
 Validator<User> common = Validator.forType(User.class)
@@ -85,14 +86,22 @@ Validator<User> ohio = Validator.forType(User.class)
         "Ohio postal codes must be 5 digits"))
     .build();
 
+Validator<User> otherStates = Validator.forType(User.class)
+    .ruleFor("postalCode", User::getPostalCode, rules -> rules.must(
+        zip -> zip.trim().isEmpty() || zip.matches("\\d{5}(-\\d{4})?"),
+        "Postal code must be 5 digits or ZIP+4"))
+    .build();
+
 Validator<User> allUserRules = Validator.forType(User.class)
     .include(common)
-    .when(user -> "OH".equalsIgnoreCase(user.getState()), branch -> branch.include(ohio))
+    .when(user -> "OH".equalsIgnoreCase(user.getState()),
+        branch -> branch.include(ohio),
+        branch -> branch.include(otherStates))
     .build();
 ```
 
-The common required check runs for every state. The Ohio format rule runs only
-for Ohio; add another `.when(...)` branch for each state with different rules.
+The common required check runs for every state. Exactly one format validator
+runs, so a generic format cannot also reject a value accepted by Ohio's rule.
 
 Rules are grouped by payload property. `notNull`, `notBlank`, `notEmpty`,
 `email`, `matches`, `minLength`, `maxLength`, and `must` cover common checks;

@@ -126,6 +126,24 @@ public final class ValidatorBuilder<T> {
         return this;
     }
 
+    /** Run exactly one rule branch based on the payload condition. */
+    public ValidatorBuilder<T> when(Predicate<T> condition,
+                                    Consumer<ValidatorBuilder<T>> whenTrue,
+                                    Consumer<ValidatorBuilder<T>> otherwise) {
+        Objects.requireNonNull(condition, "condition");
+        ValidatorBuilder<T> trueBranch = new ValidatorBuilder<>(targetType);
+        ValidatorBuilder<T> falseBranch = new ValidatorBuilder<>(targetType);
+        whenTrue.accept(trueBranch);
+        otherwise.accept(falseBranch);
+        Validator<T> trueValidator = trueBranch.build();
+        Validator<T> falseValidator = falseBranch.build();
+        rules.add((payload, prefix, violations) -> {
+            Validator<T> selected = condition.test(payload) ? trueValidator : falseValidator;
+            selected.validateInto(payload, prefix, violations);
+        });
+        return this;
+    }
+
     /** Add a rule that compares several fields on the same payload. */
     public ValidatorBuilder<T> must(String path, Predicate<T> predicate, String message) {
         String field = path == null ? "" : path.trim();
