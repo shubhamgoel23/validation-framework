@@ -11,7 +11,7 @@ are optional; no Jakarta Validation provider is required by this library.
 
 ## Build and test
 
-Build all three artifacts with Java 17+ and Maven 3.6.3 or newer:
+Build all modules with Java 17+ and Maven 3.6.3 or newer:
 
 ```sh
 mvn clean verify

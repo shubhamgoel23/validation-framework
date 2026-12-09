@@ -5,7 +5,10 @@ on:
     paths:
       - "core/**"
       - "spring/**"
+      - "spring-boot-autoconfigure/**"
+      - "spring-boot-starter/**"
       - "actuator/**"
+      - "test-support/**"
       - "pom.xml"
       - "README.md"
       - ".github/workflows/fluent-validation.yml"
@@ -13,7 +16,10 @@ on:
     paths:
       - "core/**"
       - "spring/**"
+      - "spring-boot-autoconfigure/**"
+      - "spring-boot-starter/**"
       - "actuator/**"
+      - "test-support/**"
       - "pom.xml"
       - "README.md"
       - ".github/workflows/fluent-validation.yml"
