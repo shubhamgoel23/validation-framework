@@ -212,7 +212,7 @@ Add the starter to a Spring Boot application that already uses Spring MVC:
 <dependency>
   <groupId>io.github.shubhamgoel23</groupId>
   <artifactId>fluent-validation-spring-boot-starter</artifactId>
-  <version>1.0.2</version>
+  <version>1.0.3</version>
 </dependency>
 ```
 
@@ -267,7 +267,7 @@ need to create `FluentValidatorAdapter` beans or register them with a binder.
 <dependency>
   <groupId>io.github.shubhamgoel23</groupId>
   <artifactId>fluent-validation-spring-boot-starter</artifactId>
-  <version>1.0.2</version>
+  <version>1.0.3</version>
 </dependency>
 ```
 
@@ -358,7 +358,8 @@ does not publish automatically; review and publish the validated deployment in
 the Central Portal. See the [Central Maven publishing guide](https://central.sonatype.org/publish/publish-portal-maven/).
 
 Version `1.0.0` is published to Maven Central. Version `1.0.1` corrected the
-project and SCM links; version `1.0.2` adds the visual Actuator rule explorer.
+project and SCM links; version `1.0.2` added the visual Actuator rule explorer.
+Version `1.0.3` shows an empty rule inventory before validators are registered.
 Consumers can use any release without adding a custom repository URL.
 
 ### Inspect all configured rules
@@ -371,7 +372,7 @@ and endpoint; there is no catalog or endpoint bean to write manually.
 <dependency>
   <groupId>io.github.shubhamgoel23</groupId>
   <artifactId>fluent-validation-actuator</artifactId>
-  <version>1.0.2</version>
+  <version>1.0.3</version>
 </dependency>
 <dependency>
   <groupId>org.springframework.boot</groupId>

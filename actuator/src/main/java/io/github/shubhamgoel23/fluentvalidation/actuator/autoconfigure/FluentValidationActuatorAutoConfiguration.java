@@ -20,7 +20,6 @@ public class FluentValidationActuatorAutoConfiguration {
     @ConditionalOnClass(name = "org.springframework.boot.actuate.endpoint.annotation.Endpoint")
     static class ActuatorConfiguration {
         @Bean
-        @ConditionalOnBean(Validator.class)
         @ConditionalOnMissingBean(ValidatorCatalog.class)
         ValidatorCatalog fluentValidationValidatorCatalog(ListableBeanFactory beanFactory) {
             ValidatorCatalog catalog = new ValidatorCatalog();

@@ -29,13 +29,14 @@ class FluentValidationActuatorAutoConfigurationTest {
             });
     }
 
-    @Test void doesNotExposeEndpointWithoutValidators() {
+    @Test void exposesEmptyInventoryWhenNoValidatorsAreRegistered() {
         new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(FluentValidationActuatorAutoConfiguration.class))
             .run(context -> {
-                assertFalse(context.containsBean("fluentValidationValidatorCatalog"));
-                assertFalse(context.containsBean("fluentValidationEndpoint"));
-                assertFalse(context.containsBean("fluentValidationUiEndpoint"));
+                assertTrue(context.containsBean("fluentValidationValidatorCatalog"));
+                assertTrue(context.containsBean("fluentValidationEndpoint"));
+                assertTrue(context.containsBean("fluentValidationUiEndpoint"));
+                assertTrue(context.getBean(FluentValidationEndpoint.class).validators().isEmpty());
             });
     }
 }

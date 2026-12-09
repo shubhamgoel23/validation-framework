@@ -6,7 +6,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.shubhamgoel23</groupId>
   <artifactId>fluent-validation-parent</artifactId>
-  <version>1.0.2</version>
+  <version>1.0.3</version>
   <packaging>pom</packaging>
   <name>Fluent Validation</name>
   <description>Code-first Java validation with fluent rules and optional Spring Boot integration.</description>
