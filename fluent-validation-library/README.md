@@ -55,6 +55,22 @@ if (!result.isValid()) {
 }
 ```
 
+Validators for the same payload type can be included and extended:
+
+```java
+Validator<User> commonUserRules = Validator.forType(User.class)
+    .ruleFor("name", User::getName, rules -> rules.notBlank())
+    .build();
+
+Validator<User> createUserRules = Validator.forType(User.class)
+    .include(commonUserRules)
+    .ruleFor("email", User::getEmail, rules -> rules.notBlank().email())
+    .build();
+```
+
+Use `nested(...)` and `forEach(...)` to reference validators for child payload
+types.
+
 Rules are grouped by payload property. `notNull`, `notBlank`, `notEmpty`,
 `email`, `matches`, `minLength`, `maxLength`, and `must` cover common checks;
 `must` accepts either the property value or both the value and its root payload.

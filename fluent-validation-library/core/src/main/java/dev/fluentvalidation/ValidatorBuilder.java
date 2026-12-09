@@ -24,6 +24,13 @@ public final class ValidatorBuilder<T> {
 
     ValidatorBuilder(Class<T> targetType) { this.targetType = Objects.requireNonNull(targetType, "targetType"); }
 
+    /** Include another validator for the same payload type. */
+    public ValidatorBuilder<T> include(Validator<T> validator) {
+        Objects.requireNonNull(validator, "validator");
+        rules.add((payload, prefix, violations) -> validator.validateInto(payload, prefix, violations));
+        return this;
+    }
+
     /** Add one field and all of its rules in one readable block. */
     public <V> ValidatorBuilder<T> ruleFor(String path, Function<T, V> getter,
                                             Consumer<PropertyRules<V, T>> configure) {

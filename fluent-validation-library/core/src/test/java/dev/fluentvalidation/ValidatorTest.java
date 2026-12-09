@@ -101,6 +101,17 @@ class ValidatorTest {
         assertEquals("", validator.validate(null).getViolations().get(0).getPropertyPath());
     }
 
+    @Test void composesReusableValidatorsForTheSamePayloadType() {
+        Validator<User> common = Validator.forType(User.class)
+            .ruleFor("name", User::getName, rules -> rules.notBlank())
+            .build();
+        Validator<User> createUser = Validator.forType(User.class)
+            .include(common)
+            .ruleFor("email", User::getEmail, rules -> rules.notBlank().email())
+            .build();
+        assertEquals(Arrays.asList("name", "email"), paths(createUser.validate(new User())));
+    }
+
     private static List<String> paths(ValidationResult result) {
         List<String> paths = new ArrayList<>();
         for (Violation violation : result.getViolations()) paths.add(violation.getPropertyPath());
