@@ -166,6 +166,6 @@ phoneNumbers[0]: Must be a 10-digit number
 
 ## Standalone Java library
 
-This repository also includes a dependency-free Java 8+ library with runnable
-examples and regression checks in [`fluent-validation-library`](fluent-validation-library/README.md).
-Run its checks with `cd fluent-validation-library && ./run-tests.sh`.
+This repository also includes a Java 8+ library with examples and automated
+JUnit checks in [`fluent-validation-library`](fluent-validation-library/README.md).
+Run its checks and package build with `cd fluent-validation-library && mvn clean verify`.

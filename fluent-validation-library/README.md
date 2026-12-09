@@ -1,10 +1,12 @@
 # Fluent Validation Framework
 
-A dependency-free Java library for defining reusable object validation rules with a fluent API. Requires Java 8 or newer.
+A Java library with no runtime dependencies for defining reusable object validation rules with a fluent API. Requires Java 8 or newer.
 
 ## Install
 
-Build and install locally with `mvn install`. For another Maven project, use:
+From this directory, run `mvn clean verify` to run the automated JUnit suite and
+build the library. Run `mvn install` to add it to your local Maven repository.
+For another Maven project, use:
 
 ```xml
 <dependency>
@@ -45,6 +47,16 @@ validator.ruleFor("license", User::getDrivingLicense)
     .notNull((license, user) -> user.getAge() >= 18, "License is required for adults");
 ```
 
+Use `when` to scope a group of rules to a parent condition, including nested
+validators:
+
+```java
+validator.ruleFor("address", User::getAddress)
+    .when((address, user) -> "OH".equalsIgnoreCase(user.getState()))
+    .compose(address -> address.ruleFor("postalCode", Address::getPostalCode)
+        .matches("\\d{5}", "Ohio postal code must be 5 digits"));
+```
+
 Nested and collection rules use child validators and retain full paths. Child
 validators can be composed and reused:
 
@@ -80,14 +92,18 @@ validator.ruleFor("addresses", User::getAddresses)
 ```
 
 Collection errors include indexes (for example, `addresses[1].postalCode`).
-Conditional rules run only when their `when` predicate returns true. A null
-collection or nested object is skipped by its child validator; add `.notNull()`
-when it is required. `ValidationResult` exposes `isValid()` and an immutable
-`getErrors()` list. Each error has `getFieldPath()` and `getErrorMessage()`.
+Conditional rules run only when their condition returns true. `when(...)` scopes
+all rules added after it on that property. Chained `satisfies`
+and `matches` checks skip null values; use `.notNull()` or
+`.satisfiesIncludingNull(...)` when null itself must be checked. `notEmpty()`
+supports strings, collections, maps, and arrays. A null collection or nested
+object is skipped by its child validator; add `.notNull()` when it is required.
+`ValidationResult` exposes `isValid()` and an immutable `getErrors()` list. Each
+error has `getFieldPath()` and `getErrorMessage()`.
 
-## Run the regression checks
+## Automated tests
 
-The test suite has no test-framework dependency. Run it with `./run-tests.sh`.
-It covers ordinary and custom predicates, nested and nested-collection paths,
-null handling, conditional and cross-field rules, validator reuse, and immutable
+Run `mvn clean verify` to compile and execute the JUnit test suite. It covers
+basic rules, null handling, nested and nested-collection paths, conditional and
+cross-field rules, Ohio-specific nested rules, validator reuse, and immutable
 results.

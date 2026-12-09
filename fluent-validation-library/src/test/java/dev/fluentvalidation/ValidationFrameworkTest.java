@@ -1,79 +1,103 @@
 package dev.fluentvalidation;
 
 import java.util.*;
+import org.junit.jupiter.api.Test;
 import static dev.fluentvalidation.ValidationFramework.*;
+import static org.junit.jupiter.api.Assertions.*;
 
-/** Executable, dependency-free regression suite. Run with ./run-tests.sh. */
-public final class ValidationFrameworkTest {
+class ValidationFrameworkTest {
     static final class Address {
-        String street, city;
-        Address(String street,String city){this.street=street;this.city=city;}
-        String getStreet(){return street;} String getCity(){return city;}
+        String street,city,postalCode;
+        Address(String street,String city,String postalCode){this.street=street;this.city=city;this.postalCode=postalCode;}
+        String getStreet(){return street;} String getCity(){return city;} String getPostalCode(){return postalCode;}
     }
     static final class User {
-        String name,email,password,confirm,license; int age; boolean changingPassword, sms;
+        String name,email,password,confirm,license,state; int age; boolean changingPassword,sms;
         Address address; List<String> phones; List<Address> previousAddresses;
+        Map<String,String> attributes; int[] codes;
         String getName(){return name;} String getEmail(){return email;} int getAge(){return age;}
         String getPassword(){return password;} String getConfirm(){return confirm;} String getLicense(){return license;}
-        Address getAddress(){return address;} List<String> getPhones(){return phones;}
+        String getState(){return state;} Address getAddress(){return address;} List<String> getPhones(){return phones;}
         List<Address> getPreviousAddresses(){return previousAddresses;}
+        Map<String,String> getAttributes(){return attributes;} int[] getCodes(){return codes;}
     }
-    public static void main(String[] args) {
-        basicAndCustom(); nestedPaths(); collectionPaths(); conditionalAndCrossField(); nullAndReuse();
-        System.out.println("All ValidationFramework checks passed.");
-    }
-    static void basicAndCustom(){
+
+    @Test void validatesBasicRulesAndSkipsNullForOrdinaryPredicates(){
         ValidationBuilder<User> v=validator();
         v.ruleFor("name",User::getName).notNull().satisfies(s->s.length()>=2,"Too short");
         v.ruleFor("email",User::getEmail).matches("^[^@]+@[^@]+\\.[^@]+$","Invalid email");
-        User u=new User();u.name="A";u.email="broken";
+        User u=new User();u.name=null;u.email="broken";
         ValidationResult r=v.validate(u);
-        eq(false,r.isValid()); paths(r,"name","email");
-        eq("Too short",r.getErrors().get(0).getErrorMessage());
+        assertEquals(Arrays.asList("name","email"),paths(r));
+        assertEquals("Must not be null",r.getErrors().get(0).getErrorMessage());
     }
-    static void nestedPaths(){
+
+    @Test void validatesNestedFieldsWithFullPaths(){
         ValidationBuilder<User> v=validator();
-        v.ruleFor("address",User::getAddress).notNull().nested("",a->a,a->{
-            a.ruleFor("street",Address::getStreet).notNull().satisfies(s->s.length()>=5,"Street too short");
-            a.ruleFor("city",Address::getCity).notNull();
+        v.ruleFor("address",User::getAddress).notNull().compose(address -> {
+            address.ruleFor("street",Address::getStreet).notNull().satisfies(s->s.length()>=5,"Street too short");
+            address.ruleFor("city",Address::getCity).notNull();
         });
-        User u=new User();u.address=new Address("Ave",null);
-        ValidationResult r=v.validate(u);paths(r,"address.street","address.city");
+        User u=new User();u.address=new Address("Ave",null,null);
+        assertEquals(Arrays.asList("address.street","address.city"),paths(v.validate(u)));
     }
-    static void collectionPaths(){
+
+    @Test void validatesCollectionElementsAndNestedCollections(){
         ValidationBuilder<User> v=validator();
         v.ruleFor("phones",User::getPhones).notNull().forEach("",xs->xs,e->
-            e.ruleFor("",x->x).matches("\\d{10}","Expected 10 digits"));
+            e.ruleFor("",x->x).notNull().matches("\\d{10}","Expected 10 digits"));
         User u=new User();u.phones=Arrays.asList("123",null,"1234567890");
-        ValidationResult r=v.validate(u);paths(r,"phones[0]","phones[1]");
+        assertEquals(Arrays.asList("phones[0]","phones[1]"),paths(v.validate(u)));
+
         ValidationBuilder<User> nested=validator();
         nested.ruleFor("previousAddresses",User::getPreviousAddresses).forEach("",xs->xs,e->
             e.ruleFor("city",Address::getCity).notNull());
-        u.previousAddresses=Collections.singletonList(new Address("Main",null));
-        paths(nested.validate(u),"previousAddresses[0].city");
+        u.previousAddresses=Collections.singletonList(new Address("Main",null,null));
+        assertEquals(Collections.singletonList("previousAddresses[0].city"),paths(nested.validate(u)));
     }
-    static void conditionalAndCrossField(){
+
+    @Test void supportsConditionalAndCrossFieldRules(){
         ValidationBuilder<User> v=validator();
         v.ruleFor("license",User::getLicense).notNull((x,u)->u.age>=18,"Required for adults");
         v.ruleFor("confirm",User::getConfirm).crossField((x,u)->x!=null&&x.equals(u.password),"Passwords differ")
             .satisfies(x->x.length()>=8,"Confirmation too short",(x,u)->u.changingPassword);
-        v.ruleFor("phone",User::getPhones).satisfies((xs,u)->xs!=null&&!xs.isEmpty(),"SMS requires a phone",(xs,u)->u.sms);
+        v.ruleFor("phones",User::getPhones).satisfiesIncludingNull((xs,u)->xs!=null&&!xs.isEmpty(),"SMS requires a phone",(xs,u)->u.sms);
         User u=new User();u.age=21;u.changingPassword=true;u.confirm="short";u.password="other";u.sms=true;
-        paths(v.validate(u),"license","confirm","confirm","phone");
+        assertEquals(Arrays.asList("license","confirm","confirm","phones"),paths(v.validate(u)));
         u.age=16;u.changingPassword=false;u.sms=false;u.password="short";
-        eq(true,v.validate(u).isValid());
+        assertTrue(v.validate(u).isValid());
     }
-    static void nullAndReuse(){
-        ValidationBuilder<User> v=validator();v.ruleFor("name",User::getName).notNull();
-        paths(v.validate((User)null),"");
-        User a=new User();a.name=null;paths(v.validate(a),"name");
-        User b=new User();b.name="Ok";eq(true,v.validate(b).isValid());
-        try{v.validate(a).getErrors().clear();throw new AssertionError("Errors must be immutable");}
-        catch(UnsupportedOperationException expected){}
+
+    @Test void scopesNestedRulesToTheSelectedState(){
+        ValidationBuilder<User> v=validator();
+        v.ruleFor("address",User::getAddress)
+            .when((address,user)->"OH".equalsIgnoreCase(user.getState()))
+            .compose(address->address.ruleFor("postalCode",Address::getPostalCode)
+                .matches("\\d{5}","Ohio postal code must be 5 digits"));
+        User u=new User();u.address=new Address("Main","Columbus","bad");u.state="OH";
+        assertEquals(Collections.singletonList("address.postalCode"),paths(v.validate(u)));
+        u.state="CA";
+        assertTrue(v.validate(u).isValid());
     }
-    static void paths(ValidationResult r,String... expected){
-        List<String> actual=new ArrayList<>();for(ValidationResult.ValidationError e:r.getErrors())actual.add(e.getFieldPath());
-        eq(Arrays.asList(expected),actual);
+
+    @Test void checksEmptyValuesAndDoesNotLeakStateBetweenValidations(){
+        ValidationBuilder<User> v=validator();
+        v.ruleFor("name",User::getName).notEmpty();
+        v.ruleFor("phones",User::getPhones).notEmpty();
+        v.ruleFor("attributes",User::getAttributes).notEmpty();
+        v.ruleFor("codes",User::getCodes).notEmpty();
+        User a=new User();a.name="";a.phones=Collections.emptyList();a.attributes=Collections.emptyMap();a.codes=new int[0];
+        assertEquals(Arrays.asList("name","phones","attributes","codes"),paths(v.validate(a)));
+        User b=new User();b.name="Sam";b.phones=Collections.singletonList("123");
+        b.attributes=Collections.singletonMap("locale","en");b.codes=new int[]{1};
+        assertTrue(v.validate(b).isValid());
+        assertThrows(UnsupportedOperationException.class,()->v.validate(a).getErrors().clear());
+        assertEquals(Collections.singletonList(""),paths(v.validate((User)null)));
     }
-    static void eq(Object expected,Object actual){if(!Objects.equals(expected,actual))throw new AssertionError("Expected "+expected+" but got "+actual);}
+
+    private static List<String> paths(ValidationResult result){
+        List<String> paths=new ArrayList<>();
+        for(ValidationResult.ValidationError error:result.getErrors())paths.add(error.getFieldPath());
+        return paths;
+    }
 }
