@@ -165,6 +165,28 @@ class ValidatorTest {
         assertEquals("NotBlank", result.getViolations().get(0).getCode());
     }
 
+    @Test void exposesOneFrameworkNeutralProblemShapeAndThrowShortcut() {
+        Validator<User> validator = Validator.forType(User.class)
+            .ruleFor("email", User::getEmail, rules -> rules.notBlank("Email is required"))
+            .build();
+        User user = new User();
+        ValidationResult result = validator.validate(user);
+        ValidationProblem problem = result.toProblem();
+
+        assertEquals(400, problem.getStatus());
+        assertEquals(ValidationProblem.DEFAULT_TYPE, problem.getType());
+        assertEquals(1, problem.getErrors().size());
+        assertEquals("email", problem.getErrors().get(0).getPath());
+        assertEquals("NotBlank", problem.getErrors().get(0).getCode());
+        assertEquals("Email is required", problem.getErrors().get(0).getMessage());
+        assertThrows(UnsupportedOperationException.class, () -> problem.getErrors().clear());
+        assertThrows(ValidationException.class, result::orThrow);
+        User validUser = new User();
+        validUser.email = "ok@example.test";
+        assertTrue(validator.validate(validUser).orThrow().isValid());
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(validUser).toProblem());
+    }
+
     @Test void validatesNestedObjectsAndCollectionsWithFullPaths() {
         Validator<Address> addressValidator = Validator.forType(Address.class)
             .ruleFor("city", Address::getCity, rules -> rules.notBlank())

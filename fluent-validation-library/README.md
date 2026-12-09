@@ -23,8 +23,8 @@ Install them locally for another Maven project with `mvn install`.
 
 ```java
 import dev.fluentvalidation.Validator;
-import dev.fluentvalidation.ValidationResult;
-import dev.fluentvalidation.Violation;
+import dev.fluentvalidation.ValidationException;
+import dev.fluentvalidation.ValidationProblem;
 import java.util.Objects;
 
 Validator<Address> addressValidator = Validator.forType(Address.class)
@@ -45,11 +45,28 @@ Validator<User> userValidator = Validator.forType(User.class)
         "Passwords must match")
     .build();
 
-ValidationResult result = userValidator.validate(user);
-if (!result.isValid()) {
-    for (Violation violation : result.getViolations()) {
-        System.out.println(violation.getPropertyPath() + ": " + violation.getMessage());
-    }
+try {
+    userValidator.validate(user).orThrow();
+} catch (ValidationException error) {
+    ValidationProblem problem = error.getProblem();
+    // Serialize, return, or log this structured problem once.
+}
+```
+
+The framework-neutral `ValidationProblem` matches the RFC 9457 Problem Details
+envelope and adds an `errors` extension. It can be logged, returned from a
+plain Java service, or mapped by the Spring adapter. It contains no rejected
+payload values.
+
+```json
+{
+  "type": "urn:fluentvalidation:validation-error",
+  "title": "Validation failed",
+  "status": 400,
+  "detail": "One or more fields are invalid.",
+  "errors": [
+    { "path": "applicants[1].email", "code": "Email", "message": "Must be a valid email address" }
+  ]
 }
 ```
 
@@ -204,6 +221,32 @@ Spring Framework 6.1 validation API, which works with Spring Boot 3 applications
   <version>1.0.0</version>
 </dependency>
 ```
+
+To map library results or Spring `BindingResult` errors to Spring's RFC 9457
+`ProblemDetail`, use `fluent-validation-spring`'s
+`FluentValidationProblemDetails` mapper. For MVC, a small application-owned
+advice can use the same shape for both automatic request validation and
+validation exceptions thrown by plain Java code:
+
+```java
+@RestControllerAdvice
+class ApiValidationAdvice {
+    @ExceptionHandler(ValidationException.class)
+    ProblemDetail handle(ValidationException error) {
+        return FluentValidationProblemDetails.from(error.getProblem());
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    ProblemDetail handle(MethodArgumentNotValidException error) {
+        return FluentValidationProblemDetails.from(error.getBindingResult());
+    }
+}
+```
+
+The mapper converts each field error to the same `{path, code, message}`
+entry. Spring's `ProblemDetail` supplies the RFC 9457 envelope and serializes
+the `errors` extension. Spring MVC Problem Details support can also be enabled
+with `spring.mvc.problemdetails.enabled=true`.
 
 Expose the adapter as a Spring bean and register it with a binder:
 

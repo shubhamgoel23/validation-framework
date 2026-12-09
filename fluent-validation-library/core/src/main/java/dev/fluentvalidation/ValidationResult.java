@@ -14,4 +14,13 @@ public final class ValidationResult {
 
     public boolean isValid() { return violations.isEmpty(); }
     public List<Violation> getViolations() { return violations; }
+
+    /** Convert failures into the shared, framework-neutral Problem Details shape. */
+    public ValidationProblem toProblem() { return ValidationProblem.from(this); }
+
+    /** Return this result when valid, otherwise throw with the shared problem document. */
+    public ValidationResult orThrow() {
+        if (!isValid()) throw new ValidationException(toProblem());
+        return this;
+    }
 }

@@ -1,8 +1,11 @@
 package dev.fluentvalidation.spring;
 
 import dev.fluentvalidation.Validator;
+import dev.fluentvalidation.ValidationProblem;
 import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.ProblemDetail;
 import org.springframework.validation.BeanPropertyBindingResult;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -39,5 +42,25 @@ class FluentValidatorAdapterTest {
         assertEquals(Arrays.asList("name", "address.city"), Arrays.asList(
             errors.getFieldErrors().get(0).getField(), errors.getFieldErrors().get(1).getField()));
         assertEquals("Name is required", errors.getFieldError("name").getDefaultMessage());
+
+        ProblemDetail problem = FluentValidationProblemDetails.from(errors);
+        assertEquals(400, problem.getStatus());
+        assertEquals("urn:fluentvalidation:validation-error", problem.getType().toString());
+        List<?> problemErrors = (List<?>) problem.getProperties().get("errors");
+        assertEquals(2, problemErrors.size());
+        ValidationProblem.Error first = (ValidationProblem.Error) problemErrors.get(0);
+        assertEquals("name", first.getPath());
+        assertEquals("NotBlank", first.getCode());
+        assertEquals("Name is required", first.getMessage());
+    }
+
+    @Test void mapsCoreProblemToSpringProblemDetail() {
+        Validator<Request> core = Validator.forType(Request.class)
+            .ruleFor("name", Request::getName, rules -> rules.notBlank("Name is required"))
+            .build();
+        ProblemDetail problem = FluentValidationProblemDetails.from(core.validate(new Request(null, "")));
+        assertEquals("Validation failed", problem.getTitle());
+        assertEquals("One or more fields are invalid.", problem.getDetail());
+        assertEquals(1, ((List<?>) problem.getProperties().get("errors")).size());
     }
 }
