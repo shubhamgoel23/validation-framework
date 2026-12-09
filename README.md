@@ -212,7 +212,7 @@ Add the starter to a Spring Boot application that already uses Spring MVC:
 <dependency>
   <groupId>io.github.shubhamgoel23</groupId>
   <artifactId>fluent-validation-spring-boot-starter</artifactId>
-  <version>1.0.0</version>
+  <version>1.0.1</version>
 </dependency>
 ```
 
@@ -267,7 +267,7 @@ need to create `FluentValidatorAdapter` beans or register them with a binder.
 <dependency>
   <groupId>io.github.shubhamgoel23</groupId>
   <artifactId>fluent-validation-spring-boot-starter</artifactId>
-  <version>1.0.0</version>
+  <version>1.0.1</version>
 </dependency>
 ```
 
@@ -352,9 +352,9 @@ matching release tag exists, and submits a signed bundle for validation. It
 does not publish automatically; review and publish the validated deployment in
 the Central Portal. See the [Central Maven publishing guide](https://central.sonatype.org/publish/publish-portal-maven/).
 
-The GitHub `v1.0.0` release is not yet published to Maven Central. Once Central
-publishes the coordinates, consumers can use them without adding a custom
-repository URL.
+Version `1.0.0` is published to Maven Central. The corrected project and SCM
+links are included in `1.0.1`; consumers can use either version without adding
+a custom repository URL.
 
 ### Inspect all configured rules
 
@@ -366,7 +366,7 @@ and endpoint; there is no catalog or endpoint bean to write manually.
 <dependency>
   <groupId>io.github.shubhamgoel23</groupId>
   <artifactId>fluent-validation-actuator</artifactId>
-  <version>1.0.0</version>
+  <version>1.0.1</version>
 </dependency>
 <dependency>
   <groupId>org.springframework.boot</groupId>
