@@ -1,12 +1,93 @@
-# Fluent Validation Framework
+# Fluent Validation
 
-A Java library with no runtime dependencies for defining reusable object validation rules with a fluent API. Requires Java 8 or newer.
+A small, code-first Java validation library for rules that depend on other fields,
+request context, or reusable nested validators. The core has no runtime
+dependencies and supports Java 8+. A separate adapter integrates with Spring's
+`Validator` API and Spring Boot 3 (Java 17+).
 
-## Install
+For ordinary static payload constraints, Spring Boot's Jakarta Validation
+annotations remain the standard option. This library is useful when rules are
+conditional, cross-field, or easier to keep outside DTO classes. Jakarta
+Validation supports cascaded object graphs and groups; Spring Boot wires its
+provider through `spring-boot-starter-validation`.
 
-From this directory, run `mvn clean verify` to run the automated JUnit suite and
-build the library. Run `mvn install` to add it to your local Maven repository.
-For another Maven project, use:
+## Build and test
+
+From this directory, run the automated tests and build both artifacts:
+
+```sh
+mvn clean verify
+```
+
+Install them locally for another Maven project with `mvn install`.
+
+## Define rules
+
+```java
+import dev.fluentvalidation.Validator;
+import dev.fluentvalidation.ValidationResult;
+import dev.fluentvalidation.Violation;
+import java.util.Objects;
+
+Validator<Address> addressValidator = Validator.forType(Address.class)
+    .ruleFor("street", Address::getStreet,
+        rules -> rules.notBlank().minLength(5).maxLength(120))
+    .ruleFor("city", Address::getCity, rules -> rules.notBlank())
+    .build();
+
+Validator<User> userValidator = Validator.forType(User.class)
+    .ruleFor("name", User::getName,
+        rules -> rules.notBlank().minLength(2).maxLength(80))
+    .ruleFor("email", User::getEmail,
+        rules -> rules.notBlank().email())
+    .nested("address", User::getAddress, addressValidator)
+    .forEach("addresses", User::getAddresses, addressValidator)
+    .must("confirmPassword",
+        user -> Objects.equals(user.getPassword(), user.getConfirmPassword()),
+        "Passwords must match")
+    .build();
+
+ValidationResult result = userValidator.validate(user);
+if (!result.isValid()) {
+    for (Violation violation : result.getViolations()) {
+        System.out.println(violation.getPropertyPath() + ": " + violation.getMessage());
+    }
+}
+```
+
+Rules are grouped by payload property. `notNull`, `notBlank`, `notEmpty`,
+`email`, `matches`, `minLength`, `maxLength`, and `must` cover common checks;
+`must` accepts either the property value or both the value and its root payload.
+Null values skip format and custom checks by default. Use `notNull()` when a
+value is required.
+
+## Conditional and dependent rules
+
+Put rules that depend on the payload in a named condition block. Put checks that
+should run only after earlier checks on one property pass in `dependent`:
+
+```java
+Validator<User> validator = Validator.forType(User.class)
+    .when(user -> "OH".equalsIgnoreCase(user.getState()), ohio ->
+        ohio.nested("address", User::getAddress, ohioAddressValidator))
+    .ruleFor("confirmPassword", User::getConfirmPassword, rules -> rules
+        .notBlank()
+        .dependent(dependent -> dependent.must(
+            (confirm, user) -> confirm.equals(user.getPassword()),
+            "Passwords must match")))
+    .build();
+```
+
+`when` blocks may contain any rules, including nested objects and collections.
+Nested rules report paths such as `address.city`; collection rules report paths
+such as `addresses[1].postalCode`. Null nested objects and collection items are
+skipped by default. Use `forEachNotNull(...)` when null collection items should
+be rejected.
+
+## Spring Boot integration
+
+Add both artifacts to a Spring Boot application. The adapter artifact uses the
+Spring Framework 6.1 validation API, which works with Spring Boot 3 applications:
 
 ```xml
 <dependency>
@@ -14,96 +95,55 @@ For another Maven project, use:
   <artifactId>fluent-validation</artifactId>
   <version>1.0.0</version>
 </dependency>
+<dependency>
+  <groupId>dev.fluentvalidation</groupId>
+  <artifactId>fluent-validation-spring</artifactId>
+  <version>1.0.0</version>
+</dependency>
 ```
 
-## Usage
+Expose the adapter as a Spring bean and register it with a binder:
 
 ```java
-import dev.fluentvalidation.ValidationFramework;
+import dev.fluentvalidation.Validator;
+import dev.fluentvalidation.spring.FluentValidatorAdapter;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.bind.WebDataBinder;
+import org.springframework.web.bind.annotation.ControllerAdvice;
+import org.springframework.web.bind.annotation.InitBinder;
 
-ValidationFramework.ValidationBuilder<User> validator = ValidationFramework.validator();
-validator.ruleFor("name", User::getName)
-    .notNull()
-    .satisfies(name -> name.length() >= 2, "Name must be at least 2 characters long");
-validator.ruleFor("email", User::getEmail)
-    .notNull()
-    .matches("^[^@]+@[^@]+\\.[^@]+$", "Must be a valid email address");
+@Configuration
+class ValidationConfiguration {
+@Bean
+FluentValidatorAdapter<CreateUserRequest> createUserSpringValidator(
+        Validator<CreateUserRequest> createUserValidator) {
+    return new FluentValidatorAdapter<>(createUserValidator);
+}
+}
 
-ValidationFramework.ValidationResult result = validator.validate(user);
-if (!result.isValid()) {
-    for (ValidationFramework.ValidationResult.ValidationError error : result.getErrors()) {
-        System.out.println(error.getFieldPath() + ": " + error.getErrorMessage());
+@ControllerAdvice
+class ValidationAdvice {
+    private final FluentValidatorAdapter<CreateUserRequest> validator;
+
+    ValidationAdvice(FluentValidatorAdapter<CreateUserRequest> validator) {
+        this.validator = validator;
     }
+
+@InitBinder
+void addFluentValidator(WebDataBinder binder) {
+    binder.addValidators(validator);
+}
 }
 ```
 
-Rules can inspect the root object for conditional and cross-field validation:
+`FluentValidatorAdapter` implements `org.springframework.validation.Validator`, so Spring
+can add its violations to the request's `BindingResult` and expose them through
+the normal MVC error flow. It maps property paths, error codes, and messages.
 
-```java
-validator.ruleFor("confirmPassword", User::getConfirmPassword)
-    .satisfies((confirm, user) -> confirm != null && confirm.equals(user.getPassword()),
-        "Passwords must match", (confirm, user) -> user.isChangingPassword());
-validator.ruleFor("license", User::getDrivingLicense)
-    .notNull((license, user) -> user.getAge() >= 18, "License is required for adults");
-```
+## Artifacts
 
-Use `when` to scope a group of rules to a parent condition, including nested
-validators:
+- `dev.fluentvalidation:fluent-validation`: Java 8 core, no runtime dependencies.
+- `dev.fluentvalidation:fluent-validation-spring`: Spring adapter, Java 17+.
 
-```java
-validator.ruleFor("address", User::getAddress)
-    .when((address, user) -> "OH".equalsIgnoreCase(user.getState()))
-    .compose(address -> address.ruleFor("postalCode", Address::getPostalCode)
-        .matches("\\d{5}", "Ohio postal code must be 5 digits"));
-```
-
-Nested and collection rules use child validators and retain full paths. Child
-validators can be composed and reused:
-
-```java
-Consumer<ValidationFramework.ValidationBuilder<Address>> addressRules = address -> {
-    address.ruleFor("street", Address::getStreet)
-        .notNull().satisfies(s -> s.length() >= 5, "Street must be at least 5 characters");
-    address.ruleFor("city", Address::getCity).notNull();
-};
-validator.ruleFor("address", User::getAddress).notNull().compose(addressRules);
-
-validator.ruleFor("phoneNumbers", User::getPhoneNumbers)
-    .forEach("", phones -> phones, phone -> {
-        phone.ruleFor("", value -> value)
-            .matches("\\d{10}", "Must be a 10-digit number");
-    });
-```
-
-Complex rules can combine parent conditions, cross-field comparisons, nested data,
-and collection constraints:
-
-```java
-validator.ruleFor("confirmPassword", User::getConfirmPassword)
-    .crossField((confirm, user) -> confirm != null && confirm.equals(user.getPassword()),
-        "Passwords must match")
-    .satisfies(confirm -> confirm.length() >= 12, "Use at least 12 characters",
-        (confirm, user) -> user.isChangingPassword());
-
-validator.ruleFor("addresses", User::getAddresses)
-    .forEach("", addresses -> addresses, address -> address
-        .ruleFor("postalCode", Address::getPostalCode)
-        .matches("[0-9]{5}", "Must be a 5-digit postal code"));
-```
-
-Collection errors include indexes (for example, `addresses[1].postalCode`).
-Conditional rules run only when their condition returns true. `when(...)` scopes
-all rules added after it on that property. Chained `satisfies`
-and `matches` checks skip null values; use `.notNull()` or
-`.satisfiesIncludingNull(...)` when null itself must be checked. `notEmpty()`
-supports strings, collections, maps, and arrays. A null collection or nested
-object is skipped by its child validator; add `.notNull()` when it is required.
-`ValidationResult` exposes `isValid()` and an immutable `getErrors()` list. Each
-error has `getFieldPath()` and `getErrorMessage()`.
-
-## Automated tests
-
-Run `mvn clean verify` to compile and execute the JUnit test suite. It covers
-basic rules, null handling, nested and nested-collection paths, conditional and
-cross-field rules, Ohio-specific nested rules, validator reuse, and immutable
-results.
+The Maven build runs both modules' JUnit tests with `mvn clean verify`.

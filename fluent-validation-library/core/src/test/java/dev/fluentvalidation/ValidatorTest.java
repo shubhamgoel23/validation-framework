@@ -1,0 +1,109 @@
+package dev.fluentvalidation;
+
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ValidatorTest {
+    static final class Address {
+        private final String city, postalCode;
+        Address(String city, String postalCode) { this.city = city; this.postalCode = postalCode; }
+        String getCity() { return city; }
+        String getPostalCode() { return postalCode; }
+    }
+    static final class User {
+        private String name, email, password, confirm, state, license;
+        private int age;
+        private Address address;
+        private List<Address> addresses;
+        String getName() { return name; }
+        String getEmail() { return email; }
+        String getPassword() { return password; }
+        String getConfirm() { return confirm; }
+        String getState() { return state; }
+        String getLicense() { return license; }
+        int getAge() { return age; }
+        Address getAddress() { return address; }
+        List<Address> getAddresses() { return addresses; }
+    }
+
+    @Test void validatesCommonRulesAndAvoidsNullPointerFailures() {
+        Validator<User> validator = Validator.forType(User.class)
+            .ruleFor("name", User::getName, rules -> rules.notBlank().minLength(2).maxLength(40))
+            .ruleFor("email", User::getEmail, rules -> rules.notBlank().email())
+            .build();
+        User user = new User();
+        ValidationResult result = validator.validate(user);
+        assertEquals(Arrays.asList("name", "email"), paths(result));
+        assertEquals("NotBlank", result.getViolations().get(0).getCode());
+    }
+
+    @Test void validatesNestedObjectsAndCollectionsWithFullPaths() {
+        Validator<Address> addressValidator = Validator.forType(Address.class)
+            .ruleFor("city", Address::getCity, rules -> rules.notBlank())
+            .ruleFor("postalCode", Address::getPostalCode, rules -> rules.matches("\\d{5}", "Use 5 digits"))
+            .build();
+        Validator<User> validator = Validator.forType(User.class)
+            .nested("address", User::getAddress, addressValidator)
+            .forEachNotNull("addresses", User::getAddresses, addressValidator, "Address cannot be null")
+            .build();
+        User user = new User();
+        user.address = new Address("", "bad");
+        user.addresses = Arrays.asList(null, new Address("", "x"));
+        assertEquals(Arrays.asList("address.city", "address.postalCode", "addresses[0]", "addresses[1].city", "addresses[1].postalCode"),
+            paths(validator.validate(user)));
+    }
+
+    @Test void supportsParentConditionsAndDependentRules() {
+        Validator<User> validator = Validator.forType(User.class)
+            .when(user -> user.getAge() >= 18, adults -> adults
+                .ruleFor("license", User::getLicense, rules -> rules.notBlank("License required for adults")))
+            .ruleFor("confirm", User::getConfirm, rules -> rules.notBlank()
+                .dependent(dependent -> dependent.must((confirm, user) -> confirm.equals(user.getPassword()), "Passwords differ")))
+            .build();
+        User user = new User();
+        user.age = 20;
+        user.confirm = "";
+        ValidationResult invalid = validator.validate(user);
+        assertEquals(Arrays.asList("license", "confirm"), paths(invalid));
+        user.age = 16;
+        user.license = "L1";
+        user.confirm = "same";
+        user.password = "same";
+        assertTrue(validator.validate(user).isValid());
+    }
+
+    @Test void supportsStateSpecificNestedValidation() {
+        Validator<Address> ohioAddress = Validator.forType(Address.class)
+            .ruleFor("postalCode", Address::getPostalCode, rules -> rules.matches("\\d{5}", "Ohio postal code must be 5 digits"))
+            .build();
+        Validator<User> validator = Validator.forType(User.class)
+            .ruleFor("address", User::getAddress, rules -> rules.notNull())
+            .when(user -> "OH".equalsIgnoreCase(user.getState()), ohio ->
+                ohio.nested("address", User::getAddress, ohioAddress))
+            .build();
+        User user = new User();
+        user.state = "OH";
+        user.address = new Address("Columbus", "bad");
+        assertEquals(Collections.singletonList("address.postalCode"), paths(validator.validate(user)));
+        user.state = "CA";
+        assertTrue(validator.validate(user).isValid());
+    }
+
+    @Test void validatesCrossFieldRulesAndReturnsImmutableResults() {
+        Validator<User> validator = Validator.forType(User.class)
+            .must("confirm", user -> Objects.equals(user.getPassword(), user.getConfirm()), "Passwords must match")
+            .build();
+        User user = new User(); user.password = "one"; user.confirm = "two";
+        ValidationResult result = validator.validate(user);
+        assertEquals(Collections.singletonList("confirm"), paths(result));
+        assertThrows(UnsupportedOperationException.class, () -> result.getViolations().clear());
+        assertEquals("", validator.validate(null).getViolations().get(0).getPropertyPath());
+    }
+
+    private static List<String> paths(ValidationResult result) {
+        List<String> paths = new ArrayList<>();
+        for (Violation violation : result.getViolations()) paths.add(violation.getPropertyPath());
+        return paths;
+    }
+}
