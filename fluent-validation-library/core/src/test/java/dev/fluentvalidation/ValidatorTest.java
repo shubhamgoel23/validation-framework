@@ -29,6 +29,15 @@ class ValidatorTest {
     }
     static class Person { private String name; String getName() { return name; } }
     static final class Admin extends Person { private String adminCode; String getAdminCode() { return adminCode; } }
+    static final class ProductPayload {
+        private String productType, name, sku, downloadUrl;
+        private int weight;
+        String getProductType() { return productType; }
+        String getName() { return name; }
+        String getSku() { return sku; }
+        String getDownloadUrl() { return downloadUrl; }
+        int getWeight() { return weight; }
+    }
 
     @Test void validatesCommonRulesAndAvoidsNullPointerFailures() {
         Validator<User> validator = Validator.forType(User.class)
@@ -176,6 +185,41 @@ class ValidatorTest {
         assertEquals(Collections.singletonList("postalCode"), paths(ohio.validate(user)));
         user.postalCode = ""; user.name = "";
         assertEquals(Collections.singletonList("name"), paths(ohio.validate(user)));
+    }
+
+    @Test void selectsNamedRuleSetsFromThePayloadProductType() {
+        Validator<ProductPayload> common = Validator.forType(ProductPayload.class)
+            .ruleFor("name", ProductPayload::getName, rules -> rules.notBlank())
+            .ruleFor("sku", ProductPayload::getSku, rules -> rules.notBlank())
+            .build();
+        Validator<ProductPayload> physical = Validator.forType(ProductPayload.class)
+            .include(common)
+            .overrideRuleFor("sku", ProductPayload::getSku,
+                rules -> rules.matchesWhenPresent("[A-Z]{3}-\\d{4}", "Physical SKU format is invalid"))
+            .ruleFor("weight", ProductPayload::getWeight, rules -> rules.must(weight -> weight > 0, "Weight must be positive"))
+            .build();
+        Validator<ProductPayload> digital = Validator.forType(ProductPayload.class)
+            .include(common)
+            .overrideRuleFor("sku", ProductPayload::getSku,
+                rules -> rules.matchesWhenPresent("DIG-\\d{6}", "Digital SKU format is invalid"))
+            .ruleFor("downloadUrl", ProductPayload::getDownloadUrl, rules -> rules.notBlank())
+            .build();
+        Validator<ProductPayload> allProducts = Validator.forType(ProductPayload.class)
+            .whenCase(ProductPayload::getProductType, types -> types
+                .on("PHYSICAL", rules -> rules.include(physical))
+                .on("DIGITAL", rules -> rules.include(digital))
+                .otherwise(rules -> rules.include(common)))
+            .build();
+
+        ProductPayload payload = new ProductPayload(); payload.productType = "PHYSICAL";
+        payload.name = "Chair"; payload.sku = "ABC-1234"; payload.weight = 4;
+        assertTrue(allProducts.validate(payload).isValid());
+        payload.productType = "DIGITAL"; payload.sku = "DIG-123456"; payload.downloadUrl = "https://example.test/file";
+        assertTrue(allProducts.validate(payload).isValid());
+        payload.sku = "ABC-1234";
+        assertEquals(Collections.singletonList("sku"), paths(allProducts.validate(payload)));
+        payload.productType = "UNKNOWN"; payload.sku = "any nonblank SKU";
+        assertTrue(allProducts.validate(payload).isValid());
     }
 
     private static List<String> paths(ValidationResult result) {

@@ -113,6 +113,44 @@ check. Add more `.on(state, rules -> ...)` cases as needed.
 Use `nested(...)` and `forEach(...)` to reference validators for child payload
 types.
 
+## Product type inside one payload
+
+When the payload has a discriminator such as `productType`, define one named
+validator per product type and select the matching one. Each named validator can
+include shared rules and override only the fields that differ:
+
+```java
+Validator<ProductRequest> common = Validator.forType(ProductRequest.class)
+    .ruleFor("name", ProductRequest::getName, rules -> rules.notBlank())
+    .ruleFor("sku", ProductRequest::getSku, rules -> rules.notBlank())
+    .build();
+
+Validator<ProductRequest> physical = Validator.forType(ProductRequest.class)
+    .include(common)
+    .overrideRuleFor("sku", ProductRequest::getSku, rules -> rules.notBlank()
+        .dependent(dependent -> dependent.matches("[A-Z]{3}-\\d{4}", "Invalid physical SKU")))
+    .ruleFor("weight", ProductRequest::getWeight,
+        rules -> rules.must(weight -> weight > 0, "Weight must be positive"))
+    .build();
+
+Validator<ProductRequest> digital = Validator.forType(ProductRequest.class)
+    .include(common)
+    .overrideRuleFor("sku", ProductRequest::getSku, rules -> rules.notBlank()
+        .dependent(dependent -> dependent.matches("DIG-\\d{6}", "Invalid digital SKU")))
+    .ruleFor("downloadUrl", ProductRequest::getDownloadUrl, rules -> rules.notBlank())
+    .build();
+
+Validator<ProductRequest> productRules = Validator.forType(ProductRequest.class)
+    .whenCase(ProductRequest::getProductType, types -> types
+        .on("PHYSICAL", branch -> branch.include(physical))
+        .on("DIGITAL", branch -> branch.include(digital))
+        .otherwise(branch -> branch.include(common)))
+    .build();
+```
+
+This keeps the shared, physical, and digital rules separate and readable. Only
+the selected product validator runs for a payload.
+
 Rules are grouped by payload property. `notNull`, `notBlank`, `notEmpty`,
 `email`, `matches`, `minLength`, `maxLength`, and `must` cover common checks;
 `must` accepts either the property value or both the value and its root payload.
