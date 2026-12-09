@@ -10,7 +10,7 @@
     <relativePath>../pom.xml</relativePath>
   </parent>
   <artifactId>fluent-validation-spring</artifactId>
-  <name>Fluent Validation Spring Adapter</name>
+  <name>Fluent Validation Spring Integration</name>
 
   <properties>
     <maven.compiler.release>17</maven.compiler.release>

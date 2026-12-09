@@ -206,27 +206,51 @@ be rejected.
 
 ## Spring Boot integration
 
-Add the core and Spring adapter artifacts to a Spring Boot application. The adapter uses the
-Spring Framework 7.1 validation API for Spring Boot 4.2 applications:
+For a Spring Boot application, add the starter. It pulls in the core and Spring
+adapter, then uses Spring Boot auto-configuration to discover your
+`Validator<T>` beans and register their composite with Spring MVC. You do not
+need to create `FluentValidatorAdapter` beans or register them with a binder.
 
 ```xml
 <dependency>
   <groupId>io.github.shubhamgoel23</groupId>
-  <artifactId>fluent-validation</artifactId>
-  <version>1.0.0</version>
-</dependency>
-<dependency>
-  <groupId>io.github.shubhamgoel23</groupId>
-  <artifactId>fluent-validation-spring</artifactId>
+  <artifactId>fluent-validation-spring-boot-starter</artifactId>
   <version>1.0.0</version>
 </dependency>
 ```
 
-To map library results or Spring `BindingResult` errors to Spring's RFC 9457
-`ProblemDetail`, use `fluent-validation-spring`'s
-`FluentValidationProblemDetails` mapper. For MVC, a small application-owned
-advice can use the same shape for both automatic request validation and
-validation exceptions thrown by plain Java code:
+Define each payload validator as a regular bean. Keep the rules in one DSL
+validator, and use `@Valid` on request parameters to ask Spring MVC to run it:
+
+```java
+@Configuration
+class RequestValidationConfiguration {
+    @Bean
+    Validator<CreateUserRequest> createUserValidator() {
+        return Validator.forType(CreateUserRequest.class)
+            .ruleFor("name", CreateUserRequest::getName,
+                rules -> rules.notBlank().minLength(2))
+            .ruleFor("email", CreateUserRequest::getEmail,
+                rules -> rules.notBlank().email())
+            .build();
+    }
+}
+
+@PostMapping("/users")
+void create(@Valid @RequestBody CreateUserRequest request) {
+    // Spring MVC invokes the configured validator before entering this method.
+}
+```
+
+The starter backs off when you provide your own `CompositeFluentValidator` or
+MVC configurer. When multiple `Validator<T>` beans exist, it combines them;
+validators only apply to payload classes they support. The Boot integration is
+optional: plain Java users can depend on `fluent-validation`, and Spring users
+who want only the adapter can depend on `fluent-validation-spring`.
+
+Map validation failures to Spring's RFC 9457 `ProblemDetail` using the
+`FluentValidationProblemDetails` mapper from `fluent-validation-spring`. Keep
+exception handling application-owned so the API can choose its response policy:
 
 ```java
 @RestControllerAdvice
@@ -243,96 +267,26 @@ class ApiValidationAdvice {
 }
 ```
 
-The mapper converts each field error to the same `{path, code, message}`
-entry. Spring's `ProblemDetail` supplies the RFC 9457 envelope and serializes
-the `errors` extension. Spring MVC Problem Details support can also be enabled
-with `spring.mvc.problemdetails.enabled=true`.
-
-Expose the adapter as a Spring bean and register it with a binder:
-
-```java
-import io.github.shubhamgoel23.fluentvalidation.Validator;
-import io.github.shubhamgoel23.fluentvalidation.spring.FluentValidatorAdapter;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.web.bind.WebDataBinder;
-import org.springframework.web.bind.annotation.ControllerAdvice;
-import org.springframework.web.bind.annotation.InitBinder;
-
-@Configuration
-class ValidationConfiguration {
-@Bean
-FluentValidatorAdapter<CreateUserRequest> createUserSpringValidator(
-        Validator<CreateUserRequest> createUserValidator) {
-    return new FluentValidatorAdapter<>(createUserValidator);
-}
-}
-
-@ControllerAdvice
-class ValidationAdvice {
-    private final FluentValidatorAdapter<CreateUserRequest> validator;
-
-    ValidationAdvice(FluentValidatorAdapter<CreateUserRequest> validator) {
-        this.validator = validator;
-    }
-
-@InitBinder
-void addFluentValidator(WebDataBinder binder) {
-    binder.addValidators(validator);
-}
-}
-```
-
-`FluentValidatorAdapter` implements `org.springframework.validation.Validator`, so Spring
-can add its violations to the request's `BindingResult` and expose them through
-the normal MVC error flow. It maps property paths, error codes, and messages.
+Both paths use the same `{path, code, message}` error entries. Spring's
+`ProblemDetail` provides the RFC 9457 envelope; enable MVC Problem Details with
+`spring.mvc.problemdetails.enabled=true` if desired.
 
 ## Artifacts
 
 - `io.github.shubhamgoel23:fluent-validation`: Java 8 core, no runtime dependencies.
-- `io.github.shubhamgoel23:fluent-validation-spring`: Spring Framework 7 adapter, Java 17+.
-- `io.github.shubhamgoel23:fluent-validation-actuator`: optional Spring Boot 4.2 Actuator rule inventory, Java 17+.
+- `io.github.shubhamgoel23:fluent-validation-spring`: Spring Framework adapter and `ProblemDetail` mapper (Java 17+).
+- `io.github.shubhamgoel23:fluent-validation-spring-boot-starter`: recommended Spring Boot integration; auto-configuration is provided by a separate `fluent-validation-spring-boot-autoconfigure` module.
+- `io.github.shubhamgoel23:fluent-validation-actuator`: optional Actuator rule inventory endpoint.
+- `io.github.shubhamgoel23:fluent-validation-test`: AssertJ assertions for validation results; add it with test scope.
 
-The Maven build runs all module tests with `mvn clean verify`.
+The Boot modules use the Spring Boot 4.2 dependency line. The full Maven
+reactor build runs tests in every module with `mvn clean verify`.
 
 ### Inspect all configured rules
 
-The optional `fluent-validation-actuator` artifact exposes a read-only Spring
-Boot Actuator endpoint. Register validators by stable names and declare the
-endpoint bean:
-
-```java
-@Bean
-ValidatorCatalog validatorCatalog(Validator<Order> orderValidator,
-                                  Validator<Customer> customerValidator) {
-    return new ValidatorCatalog()
-        .register("order", orderValidator)
-        .register("customer", customerValidator);
-}
-
-@Bean
-FluentValidationEndpoint fluentValidationEndpoint(ValidatorCatalog catalog) {
-    return new FluentValidationEndpoint(catalog);
-}
-```
-
-Expose it explicitly in the Spring Boot application:
-
-```properties
-management.endpoints.web.exposure.include=health,info,fluentvalidation
-```
-
-`GET /actuator/fluentvalidation` lists validator target types, field paths,
-rule names, parameters (such as regexes and length bounds), messages, and branch
-conditions. Name discriminators for clear branches with
-`whenCase("state", User::getState, ...)`; use `when("age >= 18", ...)` to label
-custom condition blocks. Java predicates remain opaque, so provide meaningful
-rule names and messages. The endpoint returns definitions only, never payload
-values.
-
-For the endpoint, also add `fluent-validation-actuator` and the application's
-usual `spring-boot-starter-actuator` dependency. The custom endpoint is a bean;
-the library does not turn on web exposure automatically.
+Add the optional Actuator integration and Spring Boot's Actuator starter. The
+integration auto-discovers named `Validator<T>` beans and creates the catalog
+and endpoint; there is no catalog or endpoint bean to write manually.
 
 ```xml
 <dependency>
@@ -345,6 +299,25 @@ the library does not turn on web exposure automatically.
   <artifactId>spring-boot-starter-actuator</artifactId>
 </dependency>
 ```
+
+Expose the endpoint explicitly:
+
+```properties
+management.endpoints.web.exposure.include=health,info,fluentvalidation
+```
+
+`GET /actuator/fluentvalidation` lists validator target types, field paths,
+rule names, parameters (such as regexes and length bounds), messages, and branch
+conditions. Name discriminators for clear branches with
+`whenCase("state", User::getState, ...)`; use `when("age >= 18", ...)` to label
+custom condition blocks. Java predicates remain opaque, so provide meaningful
+rule names and messages. The endpoint reports definitions only, never payload
+values. Actuator exposure remains controlled by the application's standard
+management endpoint settings.
+
+For AssertJ test support, add `fluent-validation-test` with test scope and use
+`ValidationResultAssert.assertThat(result)` to assert violations by path, code,
+and message.
 
 ## End-to-end payload example
 

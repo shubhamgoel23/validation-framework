@@ -12,7 +12,10 @@
   <modules>
     <module>core</module>
     <module>spring</module>
+    <module>spring-boot-autoconfigure</module>
+    <module>spring-boot-starter</module>
     <module>actuator</module>
+    <module>test-support</module>
   </modules>
 
   <properties>

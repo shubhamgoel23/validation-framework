@@ -1,0 +1,2 @@
+io.github.shubhamgoel23.fluentvalidation.autoconfigure.FluentValidationAutoConfiguration
+io.github.shubhamgoel23.fluentvalidation.autoconfigure.FluentValidationWebMvcAutoConfiguration
