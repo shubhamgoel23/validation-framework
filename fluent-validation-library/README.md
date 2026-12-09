@@ -83,11 +83,9 @@ Validator<Admin> adminRules = Validator.forType(Admin.class)
     .build();
 ```
 
-To change just one inherited field, call `overrideRuleFor(...)` after
-`include(...)`. It removes the parent's rules for that exact field path, keeps
-all other parent rules, and adds the replacement rules. For example, Ohio makes
-the inherited required postal code optional while other states keep the parent
-rule:
+To aggregate common rules and several state-specific sets, use `whenCase(...)`.
+Each case is exclusive. `overrideRuleFor(...)` replaces all included rules for
+one exact field path while keeping the parent's other rules:
 
 ```java
 Validator<User> common = Validator.forType(User.class)
@@ -95,54 +93,25 @@ Validator<User> common = Validator.forType(User.class)
     .ruleFor("postalCode", User::getPostalCode, rules -> rules.notBlank())
     .build();
 
-Validator<User> byState = Validator.forType(User.class)
-    .when(user -> "OH".equalsIgnoreCase(user.getState()),
-        ohio -> ohio.include(common)
+Validator<User> allStates = Validator.forType(User.class)
+    .whenCase(User::getState, states -> states
+        .on("OH", ohio -> ohio.include(common)
             .overrideRuleFor("postalCode", User::getPostalCode,
-                rules -> rules.matchesWhenPresent("\\d{5}", "Ohio ZIP must be 5 digits")),
-        other -> other.include(common))
+                rules -> rules.matchesWhenPresent("\\d{5}", "Ohio ZIP must be 5 digits")))
+        .on("CA", california -> california.include(common)
+            .overrideRuleFor("postalCode", User::getPostalCode,
+                rules -> rules.matchesWhenPresent("\\d{5}(-\\d{4})?", "California ZIP format is invalid")))
+        .otherwise(other -> other.include(common)))
     .build();
 ```
 
-In Ohio, the inherited postal-code rule is replaced, so blank passes and a
-provided value must match the Ohio format. The shared name rule remains active.
+The common name rule remains active in every branch. Ohio allows a blank postal
+code but checks five digits when supplied. California allows a blank code but
+checks ZIP or ZIP+4 when supplied. Other states inherit the common required
+check. Add more `.on(state, rules -> ...)` cases as needed.
 
 Use `nested(...)` and `forEach(...)` to reference validators for child payload
 types.
-
-`include(...)` combines rules; it does not override a rule. Keep genuinely shared
-checks in the common validator. If Ohio allows a blank postal code, put
-`notBlank()` only in the other-state branch, then select exactly one format
-branch with `when(condition, then, otherwise)`:
-
-```java
-Validator<User> common = Validator.forType(User.class)
-    .ruleFor("name", User::getName, rules -> rules.notBlank())
-    .build();
-
-Validator<User> ohio = Validator.forType(User.class)
-    .ruleFor("postalCode", User::getPostalCode, rules -> rules.matchesWhenPresent(
-        "\\d{5}",
-        "Ohio postal codes must be 5 digits"))
-    .build();
-
-Validator<User> otherStates = Validator.forType(User.class)
-    .ruleFor("postalCode", User::getPostalCode, rules -> rules.notBlank()
-        .dependent(dependent -> dependent.matches("\\d{5}(-\\d{4})?",
-            "Postal code must be 5 digits or ZIP+4")))
-    .build();
-
-Validator<User> allUserRules = Validator.forType(User.class)
-    .include(common)
-    .when(user -> "OH".equalsIgnoreCase(user.getState()),
-        branch -> branch.include(ohio),
-        branch -> branch.include(otherStates))
-    .build();
-```
-
-The common name rule runs for everyone. Ohio accepts a blank postal code and
-checks the five-digit format only when supplied. Other states require a postal
-code and use their own format. Exactly one state branch runs.
 
 Rules are grouped by payload property. `notNull`, `notBlank`, `notEmpty`,
 `email`, `matches`, `minLength`, `maxLength`, and `must` cover common checks;

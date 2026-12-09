@@ -118,35 +118,27 @@ class ValidatorTest {
     @Test void combinesCommonAndStateSpecificValidators() {
         Validator<User> common = Validator.forType(User.class)
             .ruleFor("name", User::getName, rules -> rules.notBlank())
-            .build();
-        Validator<User> ohio = Validator.forType(User.class)
-            .ruleFor("postalCode", User::getPostalCode, rules -> rules.matchesWhenPresent(
-                "\\d{5}",
-                "Ohio postal codes must be 5 digits"))
-            .build();
-        Validator<User> otherState = Validator.forType(User.class)
-            .ruleFor("postalCode", User::getPostalCode, rules -> rules.notBlank()
-                .dependent(dependent -> dependent.matches("\\d{5}(-\\d{4})?",
-                    "Postal code must be 5 digits or ZIP+4")))
+            .ruleFor("postalCode", User::getPostalCode, rules -> rules.notBlank())
             .build();
         Validator<User> all = Validator.forType(User.class)
-            .include(common)
-            .when(user -> "OH".equalsIgnoreCase(user.getState()),
-                branch -> branch.include(ohio), branch -> branch.include(otherState))
+            .whenCase(User::getState, states -> states
+                .on("OH", branch -> branch.include(common).overrideRuleFor("postalCode", User::getPostalCode,
+                    rules -> rules.matchesWhenPresent("\\d{5}", "Ohio postal codes must be 5 digits")))
+                .on("CA", branch -> branch.include(common).overrideRuleFor("postalCode", User::getPostalCode,
+                    rules -> rules.matchesWhenPresent("\\d{5}(-\\d{4})?", "California ZIP format is invalid")))
+                .otherwise(branch -> branch.include(common)))
             .build();
 
-        User user = new User(); user.name = "Sam"; user.state = "OH"; user.postalCode = "12345-6789";
-        assertEquals(Collections.singletonList("postalCode"), paths(all.validate(user)));
-        user.postalCode = "";
+        User user = new User(); user.name = "Sam"; user.state = "OH"; user.postalCode = "";
         assertTrue(all.validate(user).isValid());
+        user.postalCode = "12345-6789";
+        assertEquals(Collections.singletonList("postalCode"), paths(all.validate(user)));
         user.state = "CA";
+        assertTrue(all.validate(user).isValid());
+        user.state = "NY";
+        user.postalCode = "";
         assertEquals(Collections.singletonList("postalCode"), paths(all.validate(user)));
         user.postalCode = "12345-6789";
-        assertTrue(all.validate(user).isValid());
-        user.postalCode = "bad";
-        assertEquals(Collections.singletonList("postalCode"), paths(all.validate(user)));
-        user.state = "OH";
-        user.postalCode = "12345";
         assertTrue(all.validate(user).isValid());
     }
 

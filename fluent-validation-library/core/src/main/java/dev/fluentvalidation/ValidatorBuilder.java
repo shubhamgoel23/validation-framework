@@ -4,6 +4,7 @@ import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -153,6 +154,21 @@ public final class ValidatorBuilder<T> {
         return this;
     }
 
+    /** Choose one exclusive rule branch by a payload value, such as its state or type. */
+    public <K> ValidatorBuilder<T> whenCase(Function<T, K> selector, Consumer<CaseBuilder<T, K>> configure) {
+        Objects.requireNonNull(selector, "selector");
+        CaseBuilder<T, K> cases = new CaseBuilder<>(targetType);
+        configure.accept(cases);
+        for (Map.Entry<K, ValidatorBuilder<T>> entry : cases.branches.entrySet()) {
+            K key = entry.getKey();
+            addConditionalRules(payload -> Objects.equals(selector.apply(payload), key), entry.getValue());
+        }
+        if (cases.otherwise != null) {
+            addConditionalRules(payload -> !cases.branches.containsKey(selector.apply(payload)), cases.otherwise);
+        }
+        return this;
+    }
+
     /** Add a rule that compares several fields on the same payload. */
     public ValidatorBuilder<T> must(String path, Predicate<T> predicate, String message) {
         String field = path == null ? "" : path.trim();
@@ -173,6 +189,30 @@ public final class ValidatorBuilder<T> {
             rules.add(new RuleEntry<>(entry.path, (payload, prefix, violations) -> {
                 if (condition.test(payload)) entry.rule.validate(payload, prefix, violations);
             }));
+        }
+    }
+
+    /** State or discriminator branches used by {@link #whenCase(Function, Consumer)}. */
+    public static final class CaseBuilder<T, K> {
+        private final Class<T> targetType;
+        private final Map<K, ValidatorBuilder<T>> branches = new LinkedHashMap<>();
+        private ValidatorBuilder<T> otherwise;
+
+        private CaseBuilder(Class<T> targetType) { this.targetType = targetType; }
+
+        public CaseBuilder<T, K> on(K key, Consumer<ValidatorBuilder<T>> configure) {
+            if (branches.containsKey(key)) throw new IllegalArgumentException("Duplicate case: " + key);
+            ValidatorBuilder<T> branch = new ValidatorBuilder<>(targetType);
+            configure.accept(branch);
+            branches.put(key, branch);
+            return this;
+        }
+
+        public CaseBuilder<T, K> otherwise(Consumer<ValidatorBuilder<T>> configure) {
+            if (otherwise != null) throw new IllegalStateException("otherwise branch already defined");
+            otherwise = new ValidatorBuilder<>(targetType);
+            configure.accept(otherwise);
+            return this;
         }
     }
 
