@@ -80,8 +80,9 @@ public final class ValidationFramework {
         }
         private RuleBuilder<T,V> add(BiPredicate<V,T> predicate,BiPredicate<V,T> when,String message,boolean allowNull){
             Objects.requireNonNull(predicate,"predicate"); Objects.requireNonNull(when,"condition"); Objects.requireNonNull(message,"message");
+            List<BiPredicate<V,T>> scope=new ArrayList<>(conditions);
             checks.add((value,root,path,errors)->{
-                if(!conditionsMatch(value,root) || !when.test(value,root) || (!allowNull && value==null))return;
+                if(!conditionsMatch(scope,value,root) || !when.test(value,root) || (!allowNull && value==null))return;
                 if(!predicate.test(value,root))errors.add(new ValidationResult.ValidationError(path,message));
             });
             return this;
@@ -89,8 +90,9 @@ public final class ValidationFramework {
         /** Apply a child validator. Child errors use paths such as address.street. */
         public <C> RuleBuilder<T,V> nested(String childField,Function<V,C> childGetter,Consumer<ValidationBuilder<C>> configure){
             Objects.requireNonNull(childGetter,"childGetter"); ValidationBuilder<C> child=validator(); configure.accept(child);
+            List<BiPredicate<V,T>> scope=new ArrayList<>(conditions);
             checks.add((value,root,path,errors)->{
-                if(value==null || !conditionsMatch(value,root))return;
+                if(value==null || !conditionsMatch(scope,value,root))return;
                 C nested;
                 try{nested=childGetter.apply(value);}catch(RuntimeException ex){errors.add(new ValidationResult.ValidationError(join(path,childField),"Could not read field"));return;}
                 if(nested!=null) for(Rule<C> rule:child.rules) rule.validate(nested,join(path,childField),errors);
@@ -100,8 +102,9 @@ public final class ValidationFramework {
         /** Validate each collection item; element paths look like items[0].name. */
         public <E> RuleBuilder<T,V> forEach(String ignored,Function<V,? extends Iterable<E>> collection,Consumer<ValidationBuilder<E>> configure){
             Objects.requireNonNull(collection,"collection"); ValidationBuilder<E> elementValidator=validator(); configure.accept(elementValidator);
+            List<BiPredicate<V,T>> scope=new ArrayList<>(conditions);
             checks.add((value,root,path,errors)->{
-                if(value==null || !conditionsMatch(value,root))return;
+                if(value==null || !conditionsMatch(scope,value,root))return;
                 Iterable<E> items;
                 try{items=collection.apply(value);}catch(RuntimeException ex){errors.add(new ValidationResult.ValidationError(path,"Could not read collection"));return;}
                 if(items==null)return;
@@ -113,7 +116,7 @@ public final class ValidationFramework {
             });
             return this;
         }
-        private boolean conditionsMatch(V value,T root){for(BiPredicate<V,T> condition:conditions)if(!condition.test(value,root))return false;return true;}
+        private boolean conditionsMatch(List<BiPredicate<V,T>> scope,V value,T root){for(BiPredicate<V,T> condition:scope)if(!condition.test(value,root))return false;return true;}
     }
 
     /** Immutable validation outcome. */

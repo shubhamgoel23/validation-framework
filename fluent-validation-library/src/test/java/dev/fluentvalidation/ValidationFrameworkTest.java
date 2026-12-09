@@ -71,6 +71,7 @@ class ValidationFrameworkTest {
     @Test void scopesNestedRulesToTheSelectedState(){
         ValidationBuilder<User> v=validator();
         v.ruleFor("address",User::getAddress)
+            .notNull("Address is required everywhere")
             .when((address,user)->"OH".equalsIgnoreCase(user.getState()))
             .compose(address->address.ruleFor("postalCode",Address::getPostalCode)
                 .matches("\\d{5}","Ohio postal code must be 5 digits"));
@@ -78,6 +79,8 @@ class ValidationFrameworkTest {
         assertEquals(Collections.singletonList("address.postalCode"),paths(v.validate(u)));
         u.state="CA";
         assertTrue(v.validate(u).isValid());
+        u.address=null;
+        assertEquals(Collections.singletonList("address"),paths(v.validate(u)));
     }
 
     @Test void checksEmptyValuesAndDoesNotLeakStateBetweenValidations(){
