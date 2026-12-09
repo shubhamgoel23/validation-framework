@@ -71,25 +71,26 @@ Validator<User> createUserRules = Validator.forType(User.class)
 Use `nested(...)` and `forEach(...)` to reference validators for child payload
 types.
 
-`include(...)` combines rules; it does not override a rule. Keep shared checks
-such as "required" in the common validator, then select one state-specific
-format branch with `when(condition, then, otherwise)`:
+`include(...)` combines rules; it does not override a rule. Keep genuinely shared
+checks in the common validator. If Ohio allows a blank postal code, put
+`notBlank()` only in the other-state branch, then select exactly one format
+branch with `when(condition, then, otherwise)`:
 
 ```java
 Validator<User> common = Validator.forType(User.class)
-    .ruleFor("postalCode", User::getPostalCode, rules -> rules.notBlank())
+    .ruleFor("name", User::getName, rules -> rules.notBlank())
     .build();
 
 Validator<User> ohio = Validator.forType(User.class)
-    .ruleFor("postalCode", User::getPostalCode, rules -> rules.must(
-        zip -> zip.trim().isEmpty() || zip.matches("\\d{5}"),
+    .ruleFor("postalCode", User::getPostalCode, rules -> rules.matchesWhenPresent(
+        "\\d{5}",
         "Ohio postal codes must be 5 digits"))
     .build();
 
 Validator<User> otherStates = Validator.forType(User.class)
-    .ruleFor("postalCode", User::getPostalCode, rules -> rules.must(
-        zip -> zip.trim().isEmpty() || zip.matches("\\d{5}(-\\d{4})?"),
-        "Postal code must be 5 digits or ZIP+4"))
+    .ruleFor("postalCode", User::getPostalCode, rules -> rules.notBlank()
+        .dependent(dependent -> dependent.matches("\\d{5}(-\\d{4})?",
+            "Postal code must be 5 digits or ZIP+4")))
     .build();
 
 Validator<User> allUserRules = Validator.forType(User.class)
@@ -100,8 +101,9 @@ Validator<User> allUserRules = Validator.forType(User.class)
     .build();
 ```
 
-The common required check runs for every state. Exactly one format validator
-runs, so a generic format cannot also reject a value accepted by Ohio's rule.
+The common name rule runs for everyone. Ohio accepts a blank postal code and
+checks the five-digit format only when supplied. Other states require a postal
+code and use their own format. Exactly one state branch runs.
 
 Rules are grouped by payload property. `notNull`, `notBlank`, `notEmpty`,
 `email`, `matches`, `minLength`, `maxLength`, and `must` cover common checks;

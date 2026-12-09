@@ -198,6 +198,13 @@ public final class ValidatorBuilder<T> {
             Pattern pattern = Pattern.compile(regex);
             return add("Pattern", message, (value, payload) -> value != null && pattern.matcher(String.valueOf(value)).matches(), false);
         }
+        /** Validate a format only when a value is supplied; null and blank values pass. */
+        public PropertyRules<V, T> matchesWhenPresent(String regex, String message) {
+            Pattern pattern = Pattern.compile(regex);
+            return add("Pattern", message, (value, payload) -> value == null
+                || (value instanceof CharSequence && value.toString().trim().isEmpty())
+                || pattern.matcher(String.valueOf(value)).matches(), false);
+        }
         public PropertyRules<V, T> minLength(int minimum) {
             if (minimum < 0) throw new IllegalArgumentException("minimum must be >= 0");
             return add("Size", "Must contain at least " + minimum + " characters",
