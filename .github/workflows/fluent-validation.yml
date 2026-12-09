@@ -3,11 +3,19 @@ name: Fluent Validation
 on:
   push:
     paths:
-      - "fluent-validation-library/**"
+      - "core/**"
+      - "spring/**"
+      - "actuator/**"
+      - "pom.xml"
+      - "README.md"
       - ".github/workflows/fluent-validation.yml"
   pull_request:
     paths:
-      - "fluent-validation-library/**"
+      - "core/**"
+      - "spring/**"
+      - "actuator/**"
+      - "pom.xml"
+      - "README.md"
       - ".github/workflows/fluent-validation.yml"
   workflow_dispatch:
 
@@ -19,7 +27,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
           cache: maven
-      - name: Build and test both artifacts
-        run: mvn --batch-mode -f fluent-validation-library/pom.xml clean verify
+      - name: Build and test all artifacts
+        run: mvn --batch-mode clean verify

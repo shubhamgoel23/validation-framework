@@ -1,0 +1,414 @@
+# Fluent Validation
+
+A small, code-first Java validation library for rules that depend on other fields,
+request context, or reusable nested validators. The core has no runtime
+dependencies and supports Java 8+. A separate adapter integrates with Spring's
+`Validator` API and Spring Boot 4.2 / Spring Framework 7.1 (Java 17+).
+
+For a complete contract in one place, define simple and conditional rules with
+this DSL. The metadata listing describes those same rules. Jakarta annotations
+are optional; no Jakarta Validation provider is required by this library.
+
+## Build and test
+
+Build all three artifacts with Java 17+ and Maven 3.6.3 or newer:
+
+```sh
+mvn clean verify
+```
+
+Install them locally for another Maven project with `mvn install`.
+
+## Define rules
+
+```java
+import io.github.shubhamgoel23.fluentvalidation.Validator;
+import io.github.shubhamgoel23.fluentvalidation.ValidationException;
+import io.github.shubhamgoel23.fluentvalidation.ValidationProblem;
+import java.util.Objects;
+
+Validator<Address> addressValidator = Validator.forType(Address.class)
+    .ruleFor("street", Address::getStreet,
+        rules -> rules.notBlank().minLength(5).maxLength(120))
+    .ruleFor("city", Address::getCity, rules -> rules.notBlank())
+    .build();
+
+Validator<User> userValidator = Validator.forType(User.class)
+    .ruleFor("name", User::getName,
+        rules -> rules.notBlank().minLength(2).maxLength(80))
+    .ruleFor("email", User::getEmail,
+        rules -> rules.notBlank().email())
+    .nested("address", User::getAddress, addressValidator)
+    .forEach("addresses", User::getAddresses, addressValidator)
+    .must("confirmPassword",
+        user -> Objects.equals(user.getPassword(), user.getConfirmPassword()),
+        "Passwords must match")
+    .build();
+
+try {
+    userValidator.validate(user).orThrow();
+} catch (ValidationException error) {
+    ValidationProblem problem = error.getProblem();
+    // Serialize, return, or log this structured problem once.
+}
+```
+
+The framework-neutral `ValidationProblem` matches the RFC 9457 Problem Details
+envelope and adds an `errors` extension. It can be logged, returned from a
+plain Java service, or mapped by the Spring adapter. It contains no rejected
+payload values.
+
+```json
+{
+  "type": "urn:fluentvalidation:validation-error",
+  "title": "Validation failed",
+  "status": 400,
+  "detail": "One or more fields are invalid.",
+  "errors": [
+    { "path": "applicants[1].email", "code": "Email", "message": "Must be a valid email address" }
+  ]
+}
+```
+
+Reusable validators can be included and extended. Parent-type rules are opt-in:
+
+```java
+Validator<User> commonUserRules = Validator.forType(User.class)
+    .ruleFor("name", User::getName, rules -> rules.notBlank())
+    .build();
+
+Validator<User> createUserRules = Validator.forType(User.class)
+    .include(commonUserRules)
+    .ruleFor("email", User::getEmail, rules -> rules.notBlank().email())
+    .build();
+```
+
+`include(...)` also accepts a validator for a parent payload type. This gives a
+subtype the parent's rules only when you explicitly include them; omit
+`include(...)` for an independent validator:
+
+```java
+Validator<Person> personRules = Validator.forType(Person.class)
+    .ruleFor("name", Person::getName, rules -> rules.notBlank())
+    .build();
+
+Validator<Admin> adminRules = Validator.forType(Admin.class)
+    .include(personRules)
+    .ruleFor("adminCode", Admin::getAdminCode, rules -> rules.notBlank())
+    .build();
+```
+
+To aggregate common rules and several state-specific sets, use `whenCase(...)`.
+Each case is exclusive. `overrideRuleFor(...)` replaces all included rules for
+one exact field path while keeping the parent's other rules:
+
+```java
+Validator<User> common = Validator.forType(User.class)
+    .ruleFor("name", User::getName, rules -> rules.notBlank())
+    .ruleFor("postalCode", User::getPostalCode, rules -> rules.notBlank())
+    .build();
+
+Validator<User> allStates = Validator.forType(User.class)
+    .whenCase(User::getState, states -> states
+        .on("OH", ohio -> ohio.include(common)
+            .overrideRuleFor("postalCode", User::getPostalCode,
+                rules -> rules.matchesWhenPresent("\\d{5}", "Ohio ZIP must be 5 digits")))
+        .on("CA", california -> california.include(common)
+            .overrideRuleFor("postalCode", User::getPostalCode,
+                rules -> rules.matchesWhenPresent("\\d{5}(-\\d{4})?", "California ZIP format is invalid")))
+        .otherwise(other -> other.include(common)))
+    .build();
+```
+
+The common name rule remains active in every branch. Ohio allows a blank postal
+code but checks five digits when supplied. California allows a blank code but
+checks ZIP or ZIP+4 when supplied. Other states inherit the common required
+check. Add more `.on(state, rules -> ...)` cases as needed.
+
+Use `nested(...)` and `forEach(...)` to reference validators for child payload
+types.
+
+## Product type inside one payload
+
+When the payload has a discriminator such as `productType`, define one named
+validator per product type and select the matching one. Each named validator can
+include shared rules and override only the fields that differ:
+
+```java
+Validator<ProductRequest> commonIdentity = Validator.forType(ProductRequest.class)
+    .ruleFor("name", ProductRequest::getName, rules -> rules.notBlank())
+    .ruleFor("sku", ProductRequest::getSku, rules -> rules.notBlank())
+    .build();
+
+Validator<ProductRequest> commonPricing = Validator.forType(ProductRequest.class)
+    .ruleFor("priceCents", ProductRequest::getPriceCents,
+        rules -> rules.must(price -> price >= 0, "Price cannot be negative"))
+    .build();
+
+Validator<ProductRequest> physical = Validator.forType(ProductRequest.class)
+    .include(commonIdentity)
+    .include(commonPricing)
+    .overrideRuleFor("sku", ProductRequest::getSku, rules -> rules.notBlank()
+        .dependent(dependent -> dependent.matches("[A-Z]{3}-\\d{4}", "Invalid physical SKU")))
+    .ruleFor("weight", ProductRequest::getWeight,
+        rules -> rules.must(weight -> weight > 0, "Weight must be positive"))
+    .build();
+
+Validator<ProductRequest> digital = Validator.forType(ProductRequest.class)
+    .include(commonIdentity)
+    .include(commonPricing)
+    .overrideRuleFor("sku", ProductRequest::getSku, rules -> rules.notBlank()
+        .dependent(dependent -> dependent.matches("DIG-\\d{6}", "Invalid digital SKU")))
+    .ruleFor("downloadUrl", ProductRequest::getDownloadUrl, rules -> rules.notBlank())
+    .build();
+
+Validator<ProductRequest> productRules = Validator.forType(ProductRequest.class)
+    .whenCase(ProductRequest::getProductType, types -> types
+        .on("PHYSICAL", branch -> branch.include(physical))
+        .on("DIGITAL", branch -> branch.include(digital))
+        .otherwise(branch -> branch.include(commonIdentity).include(commonPricing)))
+    .build();
+```
+
+This keeps shared identity and pricing rules separate from each product's rules.
+An override replaces the entire rule set for that field, so each product rule
+repeats `notBlank()` before its format check. Only the selected product
+validator runs for a payload.
+
+Rules are grouped by payload property. `notNull`, `notBlank`, `notEmpty`,
+`email`, `matches`, `minLength`, `maxLength`, and `must` cover common checks;
+`must` accepts either the property value or both the value and its root payload.
+Null values skip format and custom checks by default. Use `notNull()` when a
+value is required.
+
+## Conditional and dependent rules
+
+Put rules that depend on the payload in a named condition block. Put checks that
+should run only after earlier checks on one property pass in `dependent`:
+
+```java
+Validator<User> validator = Validator.forType(User.class)
+    .when(user -> "OH".equalsIgnoreCase(user.getState()), ohio ->
+        ohio.nested("address", User::getAddress, ohioAddressValidator))
+    .ruleFor("confirmPassword", User::getConfirmPassword, rules -> rules
+        .notBlank()
+        .dependent(dependent -> dependent.must(
+            (confirm, user) -> confirm.equals(user.getPassword()),
+            "Passwords must match")))
+    .build();
+```
+
+`when` blocks may contain any rules, including nested objects and collections.
+Nested rules report paths such as `address.city`; collection rules report paths
+such as `addresses[1].postalCode`. Null nested objects and collection items are
+skipped by default. Use `forEachNotNull(...)` when null collection items should
+be rejected.
+
+## Spring Boot integration
+
+Add the core and Spring adapter artifacts to a Spring Boot application. The adapter uses the
+Spring Framework 7.1 validation API for Spring Boot 4.2 applications:
+
+```xml
+<dependency>
+  <groupId>io.github.shubhamgoel23</groupId>
+  <artifactId>fluent-validation</artifactId>
+  <version>1.0.0</version>
+</dependency>
+<dependency>
+  <groupId>io.github.shubhamgoel23</groupId>
+  <artifactId>fluent-validation-spring</artifactId>
+  <version>1.0.0</version>
+</dependency>
+```
+
+To map library results or Spring `BindingResult` errors to Spring's RFC 9457
+`ProblemDetail`, use `fluent-validation-spring`'s
+`FluentValidationProblemDetails` mapper. For MVC, a small application-owned
+advice can use the same shape for both automatic request validation and
+validation exceptions thrown by plain Java code:
+
+```java
+@RestControllerAdvice
+class ApiValidationAdvice {
+    @ExceptionHandler(ValidationException.class)
+    ProblemDetail handle(ValidationException error) {
+        return FluentValidationProblemDetails.from(error.getProblem());
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    ProblemDetail handle(MethodArgumentNotValidException error) {
+        return FluentValidationProblemDetails.from(error.getBindingResult());
+    }
+}
+```
+
+The mapper converts each field error to the same `{path, code, message}`
+entry. Spring's `ProblemDetail` supplies the RFC 9457 envelope and serializes
+the `errors` extension. Spring MVC Problem Details support can also be enabled
+with `spring.mvc.problemdetails.enabled=true`.
+
+Expose the adapter as a Spring bean and register it with a binder:
+
+```java
+import io.github.shubhamgoel23.fluentvalidation.Validator;
+import io.github.shubhamgoel23.fluentvalidation.spring.FluentValidatorAdapter;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.bind.WebDataBinder;
+import org.springframework.web.bind.annotation.ControllerAdvice;
+import org.springframework.web.bind.annotation.InitBinder;
+
+@Configuration
+class ValidationConfiguration {
+@Bean
+FluentValidatorAdapter<CreateUserRequest> createUserSpringValidator(
+        Validator<CreateUserRequest> createUserValidator) {
+    return new FluentValidatorAdapter<>(createUserValidator);
+}
+}
+
+@ControllerAdvice
+class ValidationAdvice {
+    private final FluentValidatorAdapter<CreateUserRequest> validator;
+
+    ValidationAdvice(FluentValidatorAdapter<CreateUserRequest> validator) {
+        this.validator = validator;
+    }
+
+@InitBinder
+void addFluentValidator(WebDataBinder binder) {
+    binder.addValidators(validator);
+}
+}
+```
+
+`FluentValidatorAdapter` implements `org.springframework.validation.Validator`, so Spring
+can add its violations to the request's `BindingResult` and expose them through
+the normal MVC error flow. It maps property paths, error codes, and messages.
+
+## Artifacts
+
+- `io.github.shubhamgoel23:fluent-validation`: Java 8 core, no runtime dependencies.
+- `io.github.shubhamgoel23:fluent-validation-spring`: Spring Framework 7 adapter, Java 17+.
+- `io.github.shubhamgoel23:fluent-validation-actuator`: optional Spring Boot 4.2 Actuator rule inventory, Java 17+.
+
+The Maven build runs all module tests with `mvn clean verify`.
+
+### Inspect all configured rules
+
+The optional `fluent-validation-actuator` artifact exposes a read-only Spring
+Boot Actuator endpoint. Register validators by stable names and declare the
+endpoint bean:
+
+```java
+@Bean
+ValidatorCatalog validatorCatalog(Validator<Order> orderValidator,
+                                  Validator<Customer> customerValidator) {
+    return new ValidatorCatalog()
+        .register("order", orderValidator)
+        .register("customer", customerValidator);
+}
+
+@Bean
+FluentValidationEndpoint fluentValidationEndpoint(ValidatorCatalog catalog) {
+    return new FluentValidationEndpoint(catalog);
+}
+```
+
+Expose it explicitly in the Spring Boot application:
+
+```properties
+management.endpoints.web.exposure.include=health,info,fluentvalidation
+```
+
+`GET /actuator/fluentvalidation` lists validator target types, field paths,
+rule names, parameters (such as regexes and length bounds), messages, and branch
+conditions. Name discriminators for clear branches with
+`whenCase("state", User::getState, ...)`; use `when("age >= 18", ...)` to label
+custom condition blocks. Java predicates remain opaque, so provide meaningful
+rule names and messages. The endpoint returns definitions only, never payload
+values.
+
+For the endpoint, also add `fluent-validation-actuator` and the application's
+usual `spring-boot-starter-actuator` dependency. The custom endpoint is a bean;
+the library does not turn on web exposure automatically.
+
+```xml
+<dependency>
+  <groupId>io.github.shubhamgoel23</groupId>
+  <artifactId>fluent-validation-actuator</artifactId>
+  <version>1.0.0</version>
+</dependency>
+<dependency>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-starter-actuator</artifactId>
+</dependency>
+```
+
+## End-to-end payload example
+
+This example keeps shared rules, nested rules, collection rules, state-specific
+requirements, and product-specific requirements together in one validator.
+`productType` and `state` are fields on the request payload.
+
+```java
+Validator<Application> applicationRules = Validator.forType(Application.class)
+    // Common rules apply in every state and product branch.
+    .nested("address", Application::getAddress, addressRules)
+    .forEach("applicants", Application::getApplicants, applicantRules)
+    .ruleFor("confirmPassword", Application::getConfirmPassword, rules -> rules
+        .notBlank()
+        .dependent(dependent -> dependent.must("PasswordsMatch",
+            (confirm, request) -> Objects.equals(confirm, request.getPassword()),
+            "Passwords must match")))
+    // State branches are exclusive. OH makes postal code optional, but validates
+    // its format when supplied. WI requires a second applicant.
+    .whenCase("state", Application::getState, states -> states
+        .on("OH", ohio -> ohio.ruleFor("address.postalCode",
+            request -> request.getAddress() == null ? null : request.getAddress().getPostalCode(),
+            rules -> rules.matchesWhenPresent("\\d{5}", "Ohio ZIP must be 5 digits")))
+        .on("WI", wisconsin -> wisconsin.must("applicants[1]", "SecondaryApplicantRequired",
+            request -> request.getApplicants() != null
+                && request.getApplicants().size() > 1
+                && request.getApplicants().get(1) != null,
+            "Wisconsin requires a secondary applicant")))
+    // Product branches are also exclusive and read productType from this payload.
+    .whenCase("productType", Application::getProductType, products -> products
+        .on("PHYSICAL", physical -> physical.ruleFor("weight", Application::getWeight,
+            rules -> rules.must(weight -> weight > 0, "Weight must be positive")))
+        .on("DIGITAL", digital -> digital.ruleFor("downloadUrl", Application::getDownloadUrl,
+            rules -> rules.notBlank("Digital products need a download URL"))))
+    .build();
+```
+
+Use the same immutable validator for execution and documentation:
+
+```java
+ValidationResult result = applicationRules.validate(request);
+List<RuleDescription> inventory = applicationRules.describe();
+```
+
+`describe()` includes paths such as `address.street` and `applicants[].email`,
+rule parameters such as regexes, and conditions such as `state = OH` or
+`productType = DIGITAL`. Actual failures keep indexed paths like
+`applicants[1].email`.
+
+### Design notes
+
+- A built validator is the single source for validation and rule metadata. There
+  is no second annotation set that can drift from runtime behavior.
+- `include(...)` is explicit. Conditional branches run exclusively; put common
+  rules outside them when they always apply, or include a common validator in
+  each branch when the branch should be independently reusable.
+- `overrideRuleFor(...)` replaces every earlier rule at that exact path. Use it
+  when a state or product truly changes a field's rule, and restate any common
+  constraint that should remain.
+- Optional format rules skip null values. `notNull()` or `notBlank()` makes a
+  field required; `matchesWhenPresent(...)` validates format only when present.
+- Java predicates cannot be reverse-engineered into readable expressions.
+  Give custom rules stable names and meaningful messages, and use labeled
+  `when(...)` overloads or named `whenCase(...)` selectors for conditions.
+- The Actuator inventory includes only validators registered in
+  `ValidatorCatalog`. Expose the endpoint deliberately and protect it according
+  to your environment's management endpoint policy.
