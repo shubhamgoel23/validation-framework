@@ -1,0 +1,39 @@
+name: Fluent Validation
+
+on:
+  push:
+    paths:
+      - "core/**"
+      - "spring/**"
+      - "spring-boot-autoconfigure/**"
+      - "spring-boot-starter/**"
+      - "actuator/**"
+      - "test-support/**"
+      - "pom.xml"
+      - "README.md"
+      - ".github/workflows/fluent-validation.yml"
+  pull_request:
+    paths:
+      - "core/**"
+      - "spring/**"
+      - "spring-boot-autoconfigure/**"
+      - "spring-boot-starter/**"
+      - "actuator/**"
+      - "test-support/**"
+      - "pom.xml"
+      - "README.md"
+      - ".github/workflows/fluent-validation.yml"
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build and test all artifacts
+        run: mvn --batch-mode clean verify
