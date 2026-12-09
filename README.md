@@ -346,6 +346,11 @@ user token and an armored GPG private key:
 - `CENTRAL_USERNAME` and `CENTRAL_PASSWORD`: Central user-token values.
 - `CENTRAL_GPG_PRIVATE_KEY` and `CENTRAL_GPG_PASSPHRASE`: signing key and its passphrase.
 
+Pushing a `v<version>` tag creates or updates a GitHub Release with the six
+module JARs through the **GitHub Release** workflow. Maven Central publishing
+uses the separate **Publish to Maven Central** workflow and still requires
+publishing the validated deployment in the Central Portal.
+
 After merging the publishing setup and creating a `v<version>` Git tag, run the
 **Publish to Maven Central** workflow. It checks out `main`, confirms the
 matching release tag exists, and submits a signed bundle for validation. It
