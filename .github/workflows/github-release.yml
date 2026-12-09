@@ -1,0 +1,76 @@
+name: GitHub Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to publish, for example v1.0.1
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Confirm tag matches the Maven version
+        id: release
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          PUSH_TAG: ${{ github.ref_name }}
+        run: |
+          tag="${INPUT_TAG:-$PUSH_TAG}"
+          case "$tag" in
+            v*) version="${tag#v}" ;;
+            *) echo "Expected a version tag beginning with v: $tag" >&2; exit 1 ;;
+          esac
+          pom_version="$(mvn --batch-mode help:evaluate -Dexpression=project.version -q -DforceStdout)"
+          if [ "$version" != "$pom_version" ]; then
+            echo "Tag version $version does not match POM version $pom_version" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build release JARs
+        run: mvn --batch-mode -DskipTests clean package
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          assets=(
+            core/target/fluent-validation-${RELEASE_VERSION}.jar
+            spring/target/fluent-validation-spring-${RELEASE_VERSION}.jar
+            spring-boot-autoconfigure/target/fluent-validation-spring-boot-autoconfigure-${RELEASE_VERSION}.jar
+            spring-boot-starter/target/fluent-validation-spring-boot-starter-${RELEASE_VERSION}.jar
+            actuator/target/fluent-validation-actuator-${RELEASE_VERSION}.jar
+            test-support/target/fluent-validation-test-${RELEASE_VERSION}.jar
+          )
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$RELEASE_TAG" "${assets[@]}" \
+              --title "Fluent Validation ${RELEASE_VERSION}" \
+              --generate-notes
+          fi
