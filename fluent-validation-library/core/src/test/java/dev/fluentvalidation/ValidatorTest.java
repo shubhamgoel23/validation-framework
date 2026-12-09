@@ -167,6 +167,25 @@ class ValidatorTest {
         assertEquals(Collections.singletonList("adminCode"), paths(independent.validate(admin)));
     }
 
+    @Test void overridesOneInheritedFieldAndKeepsTheOtherParentRules() {
+        Validator<User> parent = Validator.forType(User.class)
+            .ruleFor("name", User::getName, rules -> rules.notBlank())
+            .ruleFor("postalCode", User::getPostalCode, rules -> rules.notBlank())
+            .build();
+        Validator<User> ohio = Validator.forType(User.class)
+            .include(parent)
+            .overrideRuleFor("postalCode", User::getPostalCode,
+                rules -> rules.matchesWhenPresent("\\d{5}", "Ohio ZIP must be 5 digits"))
+            .build();
+
+        User user = new User(); user.name = "Sam"; user.postalCode = "";
+        assertTrue(ohio.validate(user).isValid());
+        user.postalCode = "bad";
+        assertEquals(Collections.singletonList("postalCode"), paths(ohio.validate(user)));
+        user.postalCode = ""; user.name = "";
+        assertEquals(Collections.singletonList("name"), paths(ohio.validate(user)));
+    }
+
     private static List<String> paths(ValidationResult result) {
         List<String> paths = new ArrayList<>();
         for (Violation violation : result.getViolations()) paths.add(violation.getPropertyPath());

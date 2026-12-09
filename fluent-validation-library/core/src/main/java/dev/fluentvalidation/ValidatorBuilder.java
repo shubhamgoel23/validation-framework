@@ -18,16 +18,24 @@ public final class ValidatorBuilder<T> {
     @FunctionalInterface interface Rule<T> {
         void validate(T payload, String prefix, List<Violation> violations);
     }
+    static final class RuleEntry<T> {
+        final String path;
+        final Rule<T> rule;
+        RuleEntry(String path, Rule<T> rule) { this.path = path; this.rule = rule; }
+    }
 
     private final Class<T> targetType;
-    private final List<Rule<T>> rules = new ArrayList<>();
+    private final List<RuleEntry<T>> rules = new ArrayList<>();
 
     ValidatorBuilder(Class<T> targetType) { this.targetType = Objects.requireNonNull(targetType, "targetType"); }
 
     /** Include rules from this payload type or one of its parent types. */
     public ValidatorBuilder<T> include(Validator<? super T> validator) {
         Objects.requireNonNull(validator, "validator");
-        rules.add((payload, prefix, violations) -> validator.validateInto(payload, prefix, violations));
+        for (RuleEntry<? super T> entry : validator.rules) {
+            @SuppressWarnings("unchecked") Rule<T> inherited = (Rule<T>) entry.rule;
+            rules.add(new RuleEntry<>(entry.path, inherited));
+        }
         return this;
     }
 
@@ -39,7 +47,7 @@ public final class ValidatorBuilder<T> {
         PropertyRules<V, T> propertyRules = new PropertyRules<>();
         configure.accept(propertyRules);
         List<PropertyRules.Check<V, T>> checks = propertyRules.snapshot();
-        rules.add((payload, prefix, violations) -> {
+        rules.add(new RuleEntry<>(field, (payload, prefix, violations) -> {
             String fullPath = join(prefix, field);
             V value;
             try {
@@ -51,8 +59,16 @@ public final class ValidatorBuilder<T> {
             List<Violation> fieldViolations = new ArrayList<>();
             for (PropertyRules.Check<V, T> check : checks) check.validate(value, payload, fullPath, fieldViolations);
             violations.addAll(fieldViolations);
-        });
+        }));
         return this;
+    }
+
+    /** Replace all earlier rules at this path, including rules from included validators. */
+    public <V> ValidatorBuilder<T> overrideRuleFor(String path, Function<T, V> getter,
+                                                    Consumer<PropertyRules<V, T>> configure) {
+        String field = requirePath(path);
+        rules.removeIf(entry -> field.equals(entry.path));
+        return ruleFor(field, getter, configure);
     }
 
     /** Apply a reusable validator to a nested object. Null children are skipped. */
@@ -60,7 +76,7 @@ public final class ValidatorBuilder<T> {
         String field = requirePath(path);
         Objects.requireNonNull(getter, "getter");
         Objects.requireNonNull(child, "child");
-        rules.add((payload, prefix, violations) -> {
+        rules.add(new RuleEntry<>(field, (payload, prefix, violations) -> {
             C value;
             try {
                 value = getter.apply(payload);
@@ -69,7 +85,7 @@ public final class ValidatorBuilder<T> {
                 return;
             }
             if (value != null) child.validateInto(value, join(prefix, field), violations);
-        });
+        }));
         return this;
     }
 
@@ -91,7 +107,7 @@ public final class ValidatorBuilder<T> {
         Objects.requireNonNull(getter, "getter");
         Objects.requireNonNull(elementValidator, "elementValidator");
         Objects.requireNonNull(message, "message");
-        rules.add((payload, prefix, violations) -> {
+        rules.add(new RuleEntry<>(field, (payload, prefix, violations) -> {
             Iterable<E> values;
             try {
                 values = getter.apply(payload);
@@ -110,7 +126,7 @@ public final class ValidatorBuilder<T> {
                 }
                 index++;
             }
-        });
+        }));
         return this;
     }
 
@@ -119,10 +135,7 @@ public final class ValidatorBuilder<T> {
         Objects.requireNonNull(condition, "condition");
         ValidatorBuilder<T> branch = new ValidatorBuilder<>(targetType);
         configure.accept(branch);
-        Validator<T> nested = branch.build();
-        rules.add((payload, prefix, violations) -> {
-            if (condition.test(payload)) nested.validateInto(payload, prefix, violations);
-        });
+        addConditionalRules(condition, branch);
         return this;
     }
 
@@ -135,12 +148,8 @@ public final class ValidatorBuilder<T> {
         ValidatorBuilder<T> falseBranch = new ValidatorBuilder<>(targetType);
         whenTrue.accept(trueBranch);
         otherwise.accept(falseBranch);
-        Validator<T> trueValidator = trueBranch.build();
-        Validator<T> falseValidator = falseBranch.build();
-        rules.add((payload, prefix, violations) -> {
-            Validator<T> selected = condition.test(payload) ? trueValidator : falseValidator;
-            selected.validateInto(payload, prefix, violations);
-        });
+        addConditionalRules(condition, trueBranch);
+        addConditionalRules(condition.negate(), falseBranch);
         return this;
     }
 
@@ -149,14 +158,22 @@ public final class ValidatorBuilder<T> {
         String field = path == null ? "" : path.trim();
         Objects.requireNonNull(predicate, "predicate");
         Objects.requireNonNull(message, "message");
-        rules.add((payload, prefix, violations) -> {
+        rules.add(new RuleEntry<>(field, (payload, prefix, violations) -> {
             if (!predicate.test(payload)) violations.add(new Violation(join(prefix, field), "Must", message));
-        });
+        }));
         return this;
     }
 
     public Validator<T> build() {
         return new Validator<>(targetType, Collections.unmodifiableList(new ArrayList<>(rules)));
+    }
+
+    private void addConditionalRules(Predicate<T> condition, ValidatorBuilder<T> branch) {
+        for (RuleEntry<T> entry : branch.rules) {
+            rules.add(new RuleEntry<>(entry.path, (payload, prefix, violations) -> {
+                if (condition.test(payload)) entry.rule.validate(payload, prefix, violations);
+            }));
+        }
     }
 
     private static String requirePath(String path) {

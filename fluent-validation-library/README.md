@@ -83,6 +83,30 @@ Validator<Admin> adminRules = Validator.forType(Admin.class)
     .build();
 ```
 
+To change just one inherited field, call `overrideRuleFor(...)` after
+`include(...)`. It removes the parent's rules for that exact field path, keeps
+all other parent rules, and adds the replacement rules. For example, Ohio makes
+the inherited required postal code optional while other states keep the parent
+rule:
+
+```java
+Validator<User> common = Validator.forType(User.class)
+    .ruleFor("name", User::getName, rules -> rules.notBlank())
+    .ruleFor("postalCode", User::getPostalCode, rules -> rules.notBlank())
+    .build();
+
+Validator<User> byState = Validator.forType(User.class)
+    .when(user -> "OH".equalsIgnoreCase(user.getState()),
+        ohio -> ohio.include(common)
+            .overrideRuleFor("postalCode", User::getPostalCode,
+                rules -> rules.matchesWhenPresent("\\d{5}", "Ohio ZIP must be 5 digits")),
+        other -> other.include(common))
+    .build();
+```
+
+In Ohio, the inherited postal-code rule is replaced, so blank passes and a
+provided value must match the Ohio format. The shared name rule remains active.
+
 Use `nested(...)` and `forEach(...)` to reference validators for child payload
 types.
 

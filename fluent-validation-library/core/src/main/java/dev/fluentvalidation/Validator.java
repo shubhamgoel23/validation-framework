@@ -7,9 +7,9 @@ import java.util.Objects;
 /** Immutable, reusable validator for one payload type. */
 public final class Validator<T> {
     private final Class<T> targetType;
-    private final List<ValidatorBuilder.Rule<T>> rules;
+    final List<ValidatorBuilder.RuleEntry<T>> rules;
 
-    Validator(Class<T> targetType, List<ValidatorBuilder.Rule<T>> rules) {
+    Validator(Class<T> targetType, List<ValidatorBuilder.RuleEntry<T>> rules) {
         this.targetType = targetType;
         this.rules = rules;
     }
@@ -31,6 +31,6 @@ public final class Validator<T> {
     }
 
     void validateInto(T payload, String prefix, List<Violation> violations) {
-        for (ValidatorBuilder.Rule<T> rule : rules) rule.validate(payload, prefix, violations);
+        for (ValidatorBuilder.RuleEntry<T> entry : rules) entry.rule.validate(payload, prefix, violations);
     }
 }
