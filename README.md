@@ -212,7 +212,7 @@ Add the starter to a Spring Boot application that already uses Spring MVC:
 <dependency>
   <groupId>io.github.shubhamgoel23</groupId>
   <artifactId>fluent-validation-spring-boot-starter</artifactId>
-  <version>1.0.1</version>
+  <version>1.0.2</version>
 </dependency>
 ```
 
@@ -267,7 +267,7 @@ need to create `FluentValidatorAdapter` beans or register them with a binder.
 <dependency>
   <groupId>io.github.shubhamgoel23</groupId>
   <artifactId>fluent-validation-spring-boot-starter</artifactId>
-  <version>1.0.1</version>
+  <version>1.0.2</version>
 </dependency>
 ```
 
@@ -357,9 +357,9 @@ matching release tag exists, and submits a signed bundle for validation. It
 does not publish automatically; review and publish the validated deployment in
 the Central Portal. See the [Central Maven publishing guide](https://central.sonatype.org/publish/publish-portal-maven/).
 
-Version `1.0.0` is published to Maven Central. The corrected project and SCM
-links are included in `1.0.1`; consumers can use either version without adding
-a custom repository URL.
+Version `1.0.0` is published to Maven Central. Version `1.0.1` corrected the
+project and SCM links; version `1.0.2` adds the visual Actuator rule explorer.
+Consumers can use any release without adding a custom repository URL.
 
 ### Inspect all configured rules
 
@@ -371,7 +371,7 @@ and endpoint; there is no catalog or endpoint bean to write manually.
 <dependency>
   <groupId>io.github.shubhamgoel23</groupId>
   <artifactId>fluent-validation-actuator</artifactId>
-  <version>1.0.1</version>
+  <version>1.0.2</version>
 </dependency>
 <dependency>
   <groupId>org.springframework.boot</groupId>
@@ -393,6 +393,19 @@ custom condition blocks. Java predicates remain opaque, so provide meaningful
 rule names and messages. The endpoint reports definitions only, never payload
 values. Actuator exposure remains controlled by the application's standard
 management endpoint settings.
+
+The same Actuator module also includes a read-only visual rule explorer at
+`/actuator/fluentvalidation-ui`. Add its endpoint ID to the exposure list to
+enable it:
+
+```properties
+management.endpoints.web.exposure.include=health,info,fluentvalidation,fluentvalidation-ui
+```
+
+The explorer lets developers search validators and fields, filter conditional
+and nested rules, inspect rule parameters, and open the JSON inventory. It adds
+no UI dependencies and reads the same endpoint data. Keep it behind the same
+authentication and network controls as your other management endpoints.
 
 For AssertJ test support, add `fluent-validation-test` with test scope and use
 `ValidationResultAssert.assertThat(result)` to assert violations by path, code,

@@ -23,6 +23,7 @@ class FluentValidationActuatorAutoConfigurationTest {
             .run(context -> {
                 assertTrue(context.containsBean("fluentValidationValidatorCatalog"));
                 assertTrue(context.containsBean("fluentValidationEndpoint"));
+                assertTrue(context.containsBean("fluentValidationUiEndpoint"));
                 assertNotNull(context.getBean(ValidatorCatalog.class));
                 assertTrue(context.getBean(FluentValidationEndpoint.class).validators().containsKey("orderValidator"));
             });
@@ -34,6 +35,7 @@ class FluentValidationActuatorAutoConfigurationTest {
             .run(context -> {
                 assertFalse(context.containsBean("fluentValidationValidatorCatalog"));
                 assertFalse(context.containsBean("fluentValidationEndpoint"));
+                assertFalse(context.containsBean("fluentValidationUiEndpoint"));
             });
     }
 }

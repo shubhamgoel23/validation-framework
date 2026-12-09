@@ -2,6 +2,7 @@ package io.github.shubhamgoel23.fluentvalidation.actuator.autoconfigure;
 
 import io.github.shubhamgoel23.fluentvalidation.Validator;
 import io.github.shubhamgoel23.fluentvalidation.actuator.FluentValidationEndpoint;
+import io.github.shubhamgoel23.fluentvalidation.actuator.FluentValidationUiEndpoint;
 import io.github.shubhamgoel23.fluentvalidation.actuator.ValidatorCatalog;
 import java.util.Map;
 import org.springframework.beans.factory.ListableBeanFactory;
@@ -34,6 +35,13 @@ public class FluentValidationActuatorAutoConfiguration {
         @ConditionalOnMissingBean(FluentValidationEndpoint.class)
         FluentValidationEndpoint fluentValidationEndpoint(ValidatorCatalog catalog) {
             return new FluentValidationEndpoint(catalog);
+        }
+
+        @Bean
+        @ConditionalOnBean(ValidatorCatalog.class)
+        @ConditionalOnMissingBean(FluentValidationUiEndpoint.class)
+        FluentValidationUiEndpoint fluentValidationUiEndpoint() {
+            return new FluentValidationUiEndpoint();
         }
     }
 }
