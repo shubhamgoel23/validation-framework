@@ -120,13 +120,19 @@ validator per product type and select the matching one. Each named validator can
 include shared rules and override only the fields that differ:
 
 ```java
-Validator<ProductRequest> common = Validator.forType(ProductRequest.class)
+Validator<ProductRequest> commonIdentity = Validator.forType(ProductRequest.class)
     .ruleFor("name", ProductRequest::getName, rules -> rules.notBlank())
     .ruleFor("sku", ProductRequest::getSku, rules -> rules.notBlank())
     .build();
 
+Validator<ProductRequest> commonPricing = Validator.forType(ProductRequest.class)
+    .ruleFor("priceCents", ProductRequest::getPriceCents,
+        rules -> rules.must(price -> price >= 0, "Price cannot be negative"))
+    .build();
+
 Validator<ProductRequest> physical = Validator.forType(ProductRequest.class)
-    .include(common)
+    .include(commonIdentity)
+    .include(commonPricing)
     .overrideRuleFor("sku", ProductRequest::getSku, rules -> rules.notBlank()
         .dependent(dependent -> dependent.matches("[A-Z]{3}-\\d{4}", "Invalid physical SKU")))
     .ruleFor("weight", ProductRequest::getWeight,
@@ -134,7 +140,8 @@ Validator<ProductRequest> physical = Validator.forType(ProductRequest.class)
     .build();
 
 Validator<ProductRequest> digital = Validator.forType(ProductRequest.class)
-    .include(common)
+    .include(commonIdentity)
+    .include(commonPricing)
     .overrideRuleFor("sku", ProductRequest::getSku, rules -> rules.notBlank()
         .dependent(dependent -> dependent.matches("DIG-\\d{6}", "Invalid digital SKU")))
     .ruleFor("downloadUrl", ProductRequest::getDownloadUrl, rules -> rules.notBlank())
@@ -144,12 +151,14 @@ Validator<ProductRequest> productRules = Validator.forType(ProductRequest.class)
     .whenCase(ProductRequest::getProductType, types -> types
         .on("PHYSICAL", branch -> branch.include(physical))
         .on("DIGITAL", branch -> branch.include(digital))
-        .otherwise(branch -> branch.include(common)))
+        .otherwise(branch -> branch.include(commonIdentity).include(commonPricing)))
     .build();
 ```
 
-This keeps the shared, physical, and digital rules separate and readable. Only
-the selected product validator runs for a payload.
+This keeps shared identity and pricing rules separate from each product's rules.
+An override replaces the entire rule set for that field, so each product rule
+repeats `notBlank()` before its format check. Only the selected product
+validator runs for a payload.
 
 Rules are grouped by payload property. `notNull`, `notBlank`, `notEmpty`,
 `email`, `matches`, `minLength`, `maxLength`, and `must` cover common checks;

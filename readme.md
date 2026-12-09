@@ -26,6 +26,9 @@ ValidationResult result = userRules.validate(user);
 The core has no runtime dependencies and supports Java 8+. The Spring adapter
 supports Spring Boot 3 applications and requires Java 17+.
 
+For one payload class with a `productType` field, define named validators and
+select them with `whenCase(...)`. See the [product-type example](fluent-validation-library/README.md#product-type-inside-one-payload).
+
 Run both modules' automated tests and build both jars:
 
 ```sh

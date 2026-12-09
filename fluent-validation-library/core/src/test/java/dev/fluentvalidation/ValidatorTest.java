@@ -31,12 +31,13 @@ class ValidatorTest {
     static final class Admin extends Person { private String adminCode; String getAdminCode() { return adminCode; } }
     static final class ProductPayload {
         private String productType, name, sku, downloadUrl;
-        private int weight;
+        private int weight, priceCents;
         String getProductType() { return productType; }
         String getName() { return name; }
         String getSku() { return sku; }
         String getDownloadUrl() { return downloadUrl; }
         int getWeight() { return weight; }
+        int getPriceCents() { return priceCents; }
     }
 
     @Test void validatesCommonRulesAndAvoidsNullPointerFailures() {
@@ -188,31 +189,37 @@ class ValidatorTest {
     }
 
     @Test void selectsNamedRuleSetsFromThePayloadProductType() {
-        Validator<ProductPayload> common = Validator.forType(ProductPayload.class)
+        Validator<ProductPayload> commonIdentity = Validator.forType(ProductPayload.class)
             .ruleFor("name", ProductPayload::getName, rules -> rules.notBlank())
             .ruleFor("sku", ProductPayload::getSku, rules -> rules.notBlank())
             .build();
+        Validator<ProductPayload> commonPricing = Validator.forType(ProductPayload.class)
+            .ruleFor("priceCents", ProductPayload::getPriceCents,
+                rules -> rules.must(price -> price >= 0, "Price cannot be negative"))
+            .build();
         Validator<ProductPayload> physical = Validator.forType(ProductPayload.class)
-            .include(common)
+            .include(commonIdentity)
+            .include(commonPricing)
             .overrideRuleFor("sku", ProductPayload::getSku,
-                rules -> rules.matchesWhenPresent("[A-Z]{3}-\\d{4}", "Physical SKU format is invalid"))
+                rules -> rules.notBlank().dependent(d -> d.matches("[A-Z]{3}-\\d{4}", "Physical SKU format is invalid")))
             .ruleFor("weight", ProductPayload::getWeight, rules -> rules.must(weight -> weight > 0, "Weight must be positive"))
             .build();
         Validator<ProductPayload> digital = Validator.forType(ProductPayload.class)
-            .include(common)
+            .include(commonIdentity)
+            .include(commonPricing)
             .overrideRuleFor("sku", ProductPayload::getSku,
-                rules -> rules.matchesWhenPresent("DIG-\\d{6}", "Digital SKU format is invalid"))
+                rules -> rules.notBlank().dependent(d -> d.matches("DIG-\\d{6}", "Digital SKU format is invalid")))
             .ruleFor("downloadUrl", ProductPayload::getDownloadUrl, rules -> rules.notBlank())
             .build();
         Validator<ProductPayload> allProducts = Validator.forType(ProductPayload.class)
             .whenCase(ProductPayload::getProductType, types -> types
                 .on("PHYSICAL", rules -> rules.include(physical))
                 .on("DIGITAL", rules -> rules.include(digital))
-                .otherwise(rules -> rules.include(common)))
+                .otherwise(rules -> rules.include(commonIdentity).include(commonPricing)))
             .build();
 
         ProductPayload payload = new ProductPayload(); payload.productType = "PHYSICAL";
-        payload.name = "Chair"; payload.sku = "ABC-1234"; payload.weight = 4;
+        payload.name = "Chair"; payload.sku = "ABC-1234"; payload.weight = 4; payload.priceCents = 2000;
         assertTrue(allProducts.validate(payload).isValid());
         payload.productType = "DIGITAL"; payload.sku = "DIG-123456"; payload.downloadUrl = "https://example.test/file";
         assertTrue(allProducts.validate(payload).isValid());
@@ -220,6 +227,8 @@ class ValidatorTest {
         assertEquals(Collections.singletonList("sku"), paths(allProducts.validate(payload)));
         payload.productType = "UNKNOWN"; payload.sku = "any nonblank SKU";
         assertTrue(allProducts.validate(payload).isValid());
+        payload.priceCents = -1;
+        assertEquals(Collections.singletonList("priceCents"), paths(allProducts.validate(payload)));
     }
 
     private static List<String> paths(ValidationResult result) {
