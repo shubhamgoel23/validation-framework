@@ -55,7 +55,7 @@ if (!result.isValid()) {
 }
 ```
 
-Validators for the same payload type can be included and extended:
+Reusable validators can be included and extended. Parent-type rules are opt-in:
 
 ```java
 Validator<User> commonUserRules = Validator.forType(User.class)
@@ -65,6 +65,21 @@ Validator<User> commonUserRules = Validator.forType(User.class)
 Validator<User> createUserRules = Validator.forType(User.class)
     .include(commonUserRules)
     .ruleFor("email", User::getEmail, rules -> rules.notBlank().email())
+    .build();
+```
+
+`include(...)` also accepts a validator for a parent payload type. This gives a
+subtype the parent's rules only when you explicitly include them; omit
+`include(...)` for an independent validator:
+
+```java
+Validator<Person> personRules = Validator.forType(Person.class)
+    .ruleFor("name", Person::getName, rules -> rules.notBlank())
+    .build();
+
+Validator<Admin> adminRules = Validator.forType(Admin.class)
+    .include(personRules)
+    .ruleFor("adminCode", Admin::getAdminCode, rules -> rules.notBlank())
     .build();
 ```
 

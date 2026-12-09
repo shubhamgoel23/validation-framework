@@ -27,6 +27,8 @@ class ValidatorTest {
         Address getAddress() { return address; }
         List<Address> getAddresses() { return addresses; }
     }
+    static class Person { private String name; String getName() { return name; } }
+    static final class Admin extends Person { private String adminCode; String getAdminCode() { return adminCode; } }
 
     @Test void validatesCommonRulesAndAvoidsNullPointerFailures() {
         Validator<User> validator = Validator.forType(User.class)
@@ -146,6 +148,23 @@ class ValidatorTest {
         user.state = "OH";
         user.postalCode = "12345";
         assertTrue(all.validate(user).isValid());
+    }
+
+    @Test void inheritsParentRulesOnlyWhenExplicitlyIncluded() {
+        Validator<Person> parent = Validator.forType(Person.class)
+            .ruleFor("name", Person::getName, rules -> rules.notBlank())
+            .build();
+        Validator<Admin> inheriting = Validator.forType(Admin.class)
+            .include(parent)
+            .ruleFor("adminCode", Admin::getAdminCode, rules -> rules.notBlank())
+            .build();
+        Validator<Admin> independent = Validator.forType(Admin.class)
+            .ruleFor("adminCode", Admin::getAdminCode, rules -> rules.notBlank())
+            .build();
+
+        Admin admin = new Admin();
+        assertEquals(Arrays.asList("name", "adminCode"), paths(inheriting.validate(admin)));
+        assertEquals(Collections.singletonList("adminCode"), paths(independent.validate(admin)));
     }
 
     private static List<String> paths(ValidationResult result) {

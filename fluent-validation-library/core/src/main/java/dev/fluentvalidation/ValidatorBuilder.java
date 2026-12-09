@@ -24,8 +24,8 @@ public final class ValidatorBuilder<T> {
 
     ValidatorBuilder(Class<T> targetType) { this.targetType = Objects.requireNonNull(targetType, "targetType"); }
 
-    /** Include another validator for the same payload type. */
-    public ValidatorBuilder<T> include(Validator<T> validator) {
+    /** Include rules from this payload type or one of its parent types. */
+    public ValidatorBuilder<T> include(Validator<? super T> validator) {
         Objects.requireNonNull(validator, "validator");
         rules.add((payload, prefix, violations) -> validator.validateInto(payload, prefix, violations));
         return this;
