@@ -204,6 +204,58 @@ such as `addresses[1].postalCode`. Null nested objects and collection items are
 skipped by default. Use `forEachNotNull(...)` when null collection items should
 be rejected.
 
+## Quick Spring Boot setup
+
+Add the starter to a Spring Boot application that already uses Spring MVC:
+
+```xml
+<dependency>
+  <groupId>io.github.shubhamgoel23</groupId>
+  <artifactId>fluent-validation-spring-boot-starter</artifactId>
+  <version>1.0.0</version>
+</dependency>
+```
+
+Define the rules as a `Validator<T>` bean and put Spring's `@Validated` on the
+request body. The starter wires the validator into MVC automatically:
+
+```java
+import io.github.shubhamgoel23.fluentvalidation.Validator;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.validation.annotation.Validated;
+
+public record SignupRequest(String name, String email) {}
+
+@Configuration
+class SignupValidation {
+    @Bean
+    Validator<SignupRequest> signupValidator() {
+        return Validator.forType(SignupRequest.class)
+            .ruleFor("name", SignupRequest::name, rules -> rules.notBlank().minLength(2))
+            .ruleFor("email", SignupRequest::email, rules -> rules.notBlank().email())
+            .build();
+    }
+}
+
+@RestController
+class SignupController {
+    @PostMapping("/signup")
+    void signup(@Validated @RequestBody SignupRequest request) {
+        // Reached only when the request passes validation.
+    }
+}
+```
+
+For example, posting `{"name":"","email":"not-an-email"}` to `/signup`
+fails request validation and Spring returns its normal validation error
+response. No adapter bean, binder setup, or manual result loop is needed. See
+the sections below for RFC 9457 error mapping, nested rules, conditions, and
+Actuator rule inspection.
+
 ## Spring Boot integration
 
 For a Spring Boot application, add the starter. It pulls in the core and Spring
