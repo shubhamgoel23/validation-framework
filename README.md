@@ -1,7 +1,7 @@
 # Fluent Validation
 
 A small, code-first Java validation library for rules that depend on other fields,
-request context, or reusable nested validators. The core has no runtime
+request context, or reusable nested validators. Licensed under Apache-2.0. The core has no runtime
 dependencies and supports Java 8+. A separate adapter integrates with Spring's
 `Validator` API and Spring Boot 4.2 / Spring Framework 7.1 (Java 17+).
 
@@ -333,6 +333,28 @@ Both paths use the same `{path, code, message}` error entries. Spring's
 
 The Boot modules use the Spring Boot 4.2 dependency line. The full Maven
 reactor build runs tests in every module with `mvn clean verify`.
+
+### Publish to Maven Central
+
+The root POM has a `central-release` profile that attaches source and Javadoc
+JARs, signs the publication artifacts, and stages them through Sonatype's
+Central Publisher Portal. Before publishing, the project must have an explicit
+license in its POM, and the publisher must verify the `io.github.shubhamgoel23`
+namespace in Central. Add these GitHub Actions secrets after creating a Central
+user token and an armored GPG private key:
+
+- `CENTRAL_USERNAME` and `CENTRAL_PASSWORD`: Central user-token values.
+- `CENTRAL_GPG_PRIVATE_KEY` and `CENTRAL_GPG_PASSPHRASE`: signing key and its passphrase.
+
+After merging the publishing setup and creating a `v<version>` Git tag, run the
+**Publish to Maven Central** workflow. It checks out `main`, confirms the
+matching release tag exists, and submits a signed bundle for validation. It
+does not publish automatically; review and publish the validated deployment in
+the Central Portal. See the [Central Maven publishing guide](https://central.sonatype.org/publish/publish-portal-maven/).
+
+The GitHub `v1.0.0` release is not yet published to Maven Central. Once Central
+publishes the coordinates, consumers can use them without adding a custom
+repository URL.
 
 ### Inspect all configured rules
 
